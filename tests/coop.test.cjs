@@ -51,7 +51,7 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
     const second = await two.next('joined')
     assert.notEqual(first.player.id,second.player.id)
 
-    const pose = { x: 0.5, y: 0.14, z: 2, yaw: 0, pitch: -1.02, fuel: 0 }
+    const pose = { x: 0.5, y: 0.14, z: 2, yaw: 0, pitch: -0.7, fuel: 0 }
     one.send({type:'pose',pose})
     let roster = await two.next('players')
     if (!roster.players.some(player => player.z === 2)) roster = await two.next('players')
