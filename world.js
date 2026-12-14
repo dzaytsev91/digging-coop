@@ -511,7 +511,6 @@ function makeWorld(container, seed) {
   display.position.set(0, 0.122, 0.15);
   detector.add(display);
   const detectorColors = ['#ff6e61', '#f4cb65', '#8affaa'];
-  const distanceLabels = ['ДАЛЕКО', 'СРЕДНЕ', 'БЛИЗКО'];
   const aimLabels = ['ПОВЕРНИСЬ', 'УТОЧНИ', 'ТОЧНО'];
   const localSignal = new T.Vector3();
   const inverseLook = new T.Quaternion();
@@ -527,53 +526,43 @@ function makeWorld(container, seed) {
         direction = Math.round(Math.atan2(-localSignal.y, localSignal.x) / step);
       }
     }
-    const distance = signal ? (Math.round(signal.distance * 2) / 2).toFixed(1).replace('.', ',') : '';
-    const reading = signal ? [signal.distanceBand, signal.aimBand, distance, direction].join('/') : 'idle';
+    const reading = signal ? [signal.aimBand, direction].join('/') : 'idle';
     if (reading === lastDisplay) return;
     lastDisplay = reading;
 
     const ctx = displayContext;
     ctx.fillStyle = '#0a1914';
     ctx.fillRect(0, 0, 256, 176);
-    ctx.font = 'bold 24px monospace';
-    ctx.fillStyle = signal ? detectorColors[signal.distanceBand] : '#a6bfaf';
-    ctx.fillText(signal ? distanceLabels[signal.distanceBand] : 'ПОИСК', 14, 33);
-    if (signal) ctx.fillText(distance + ' м', 155, 33);
-    detectorColors.forEach((color, index) => {
-      ctx.fillStyle = signal && index === signal.distanceBand ? color : '#254136';
-      ctx.fillRect(14 + index * 78, 46, 72, 15);
-    });
-
     if (signal) {
       const color = detectorColors[signal.aimBand];
       ctx.strokeStyle = color;
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(51, 117, 33, 0, Math.PI * 2);
+      ctx.arc(128, 62, 42, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = color;
       if (direction === null) {
-        ctx.font = 'bold 33px sans-serif';
-        ctx.fillText(signal.aimBand === 2 ? '+' : '↶', 38, 129);
+        ctx.font = 'bold 44px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(signal.aimBand === 2 ? '✓' : '↶', 128, 64);
       } else {
         ctx.save();
-        ctx.translate(51, 117);
+        ctx.translate(128, 62);
         ctx.rotate(direction * Math.PI / 4);
         ctx.beginPath();
-        ctx.moveTo(20, 0);
-        ctx.lineTo(-14, -15);
-        ctx.lineTo(-7, 0);
-        ctx.lineTo(-14, 15);
+        ctx.moveTo(28, 0);
+        ctx.lineTo(-21, -19);
+        ctx.lineTo(-11, 0);
+        ctx.lineTo(-21, 19);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
       }
-      ctx.font = 'bold 22px monospace';
-      ctx.fillText(aimLabels[signal.aimBand], 97, 112);
-      for (let index = 0; index < 3; index++) {
-        ctx.fillStyle = index <= signal.aimBand ? color : '#254136';
-        ctx.fillRect(98 + index * 45, 127, 37, 10);
-      }
+      ctx.font = 'bold 28px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(aimLabels[signal.aimBand], 128, 141);
     }
     displayTexture.needsUpdate = true;
   }
