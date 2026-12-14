@@ -445,13 +445,84 @@ function makeWorld(container, seed) {
   detector.add(coil);
   box(detector, 0.027, 0.038, 0.57, 0, 0.085, -0.15, dark).rotation.x = 0.34;
   box(detector, 0.145, 0.13, 0.21, 0, 0.115, 0.035, detectorDark);
-  box(detector, 0.121, 0.008, 0.15, 0, 0.184, 0.03, dark);
-  const indicators = [];
-  for (let i=0; i<5; i++) {
-    const lamp = new T.MeshBasicMaterial({ color: 0x193a32 });
-    const length = 0.038 + i * 0.012;
-    box(detector, 0.013, 0.004, length, (i - 2) * 0.019, 0.19, 0.061 - length/2, lamp);
-    indicators.push(lamp);
+  box(detector, 0.139, 0.103, 0.012, 0, 0.122, 0.143, dark);
+  const detectorDisplay = document.createElement('canvas');
+  detectorDisplay.width = 256;
+  detectorDisplay.height = 176;
+  const displayContext = detectorDisplay.getContext('2d');
+  const displayTexture = new T.CanvasTexture(detectorDisplay);
+  displayTexture.encoding = T.sRGBEncoding;
+  const display = new T.Mesh(new T.PlaneGeometry(0.126, 0.087), new T.MeshBasicMaterial({
+    map: displayTexture, toneMapped: false,
+  }));
+  display.position.set(0, 0.122, 0.15);
+  detector.add(display);
+  const detectorColors = ['#ff6e61', '#f4cb65', '#8affaa'];
+  const distanceLabels = ['ДАЛЕКО', 'СРЕДНЕ', 'БЛИЗКО'];
+  const aimLabels = ['ПОВЕРНИСЬ', 'УТОЧНИ', 'ТОЧНО'];
+  const localSignal = new T.Vector3();
+  const inverseLook = new T.Quaternion();
+  let lastDisplay = '';
+
+  function drawDetector(signal) {
+    let direction = null;
+    if (signal && signal.aimBand < 2) {
+      localSignal.set(signal.dx, signal.dy, signal.dz)
+        .applyQuaternion(inverseLook.copy(camera.quaternion).invert());
+      const step = Math.PI / 4;
+      if (Math.hypot(localSignal.x, localSignal.y) > signal.distance * 0.05) {
+        direction = Math.round(Math.atan2(-localSignal.y, localSignal.x) / step);
+      }
+    }
+    const distance = signal ? (Math.round(signal.distance * 2) / 2).toFixed(1).replace('.', ',') : '';
+    const reading = signal ? [signal.distanceBand, signal.aimBand, distance, direction].join('/') : 'idle';
+    if (reading === lastDisplay) return;
+    lastDisplay = reading;
+
+    const ctx = displayContext;
+    ctx.fillStyle = '#0a1914';
+    ctx.fillRect(0, 0, 256, 176);
+    ctx.font = 'bold 24px monospace';
+    ctx.fillStyle = signal ? detectorColors[signal.distanceBand] : '#a6bfaf';
+    ctx.fillText(signal ? distanceLabels[signal.distanceBand] : 'ПОИСК', 14, 33);
+    if (signal) ctx.fillText(distance + ' м', 155, 33);
+    detectorColors.forEach((color, index) => {
+      ctx.fillStyle = signal && index === signal.distanceBand ? color : '#254136';
+      ctx.fillRect(14 + index * 78, 46, 72, 15);
+    });
+
+    if (signal) {
+      const color = detectorColors[signal.aimBand];
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(51, 117, 33, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      if (direction === null) {
+        ctx.font = 'bold 33px sans-serif';
+        ctx.fillText(signal.aimBand === 2 ? '+' : '↶', 38, 129);
+      } else {
+        ctx.save();
+        ctx.translate(51, 117);
+        ctx.rotate(direction * Math.PI / 4);
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(-14, -15);
+        ctx.lineTo(-7, 0);
+        ctx.lineTo(-14, 15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText(aimLabels[signal.aimBand], 97, 112);
+      for (let index = 0; index < 3; index++) {
+        ctx.fillStyle = index <= signal.aimBand ? color : '#254136';
+        ctx.fillRect(98 + index * 45, 127, 37, 10);
+      }
+    }
+    displayTexture.needsUpdate = true;
   }
 
   function isLit(point) {
@@ -540,8 +611,7 @@ function makeWorld(container, seed) {
     detector.position.z = -0.58;
     detector.position.y = T.MathUtils.lerp(detector.position.y, searching ? -0.26 : -0.91, Math.min(1, frame.dt * 8));
     detector.visible = detector.position.y > -0.82;
-    indicators.forEach((lamp, index) => lamp.color.setHex(frame.detector?.strength >= (index + 1) * 17
-      ? 0x73f0ab : 0x193a32));
+    if (detector.visible) drawDetector(searching ? frame.detector : null);
     const windup = Math.sin(Math.PI * frame.progress);
     heldTool.position.set(0.40 + frame.sway * 0.018, -0.25 - windup * 0.10 + frame.kick * 0.12,
       -0.73 + windup * 0.13 - frame.kick * 0.16);

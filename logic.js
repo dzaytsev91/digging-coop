@@ -63,7 +63,9 @@ const Excavation = (() => {
     const aimStrength = Math.max(0, Math.min(1, (facing + 0.15) / 1.15));
     const closeness = 1 - distance / range;
     const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
-    return { distance, strength, facing, dx, dy, dz };
+    const distanceBand = distance <= 2 ? 2 : distance <= 5 ? 1 : 0;
+    const aimBand = facing >= Math.cos(Math.PI / 12) ? 2 : facing >= Math.SQRT1_2 ? 1 : 0;
+    return { distance, strength, facing, dx, dy, dz, distanceBand, aimBand };
   }
 
   function detectorInterval(distance) {
