@@ -133,6 +133,16 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       .map(player => ({...player.pose,id:player.id,name:player.name,record:player.state.record}));
   }
 
+  function chooseName(room, player, requested) {
+    const activeNames = new Set([...room.players.values()]
+      .filter(other => other !== player && other.socket?.readyState === WebSocket.OPEN)
+      .map(other => other.name.toLowerCase()));
+    const base = requested || player?.name || 'Игрок '+(room.players.size+1);
+    let name = base;
+    for (let suffix = 2; activeNames.has(name.toLowerCase()); suffix++) name = base+' ('+suffix+')';
+    return name;
+  }
+
   function send(socket, value) {
     if (socket?.readyState !== WebSocket.OPEN) return;
     if (socket.bufferedAmount > 512 * 1024) {
@@ -309,6 +319,12 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       if (!player && message.type === 'join') {
         room = rooms.get(message.room);
         if (!room) return error('Комната не найдена');
+        const rawNickname = message.nickname ?? '';
+        if (typeof rawNickname !== 'string') return error('Ник должен быть текстом');
+        const nickname = rawNickname.normalize().trim().replace(/\s+/gu,' ');
+        if (nickname.length > 24 || /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(nickname)) {
+          return error('Выбери ник до 24 видимых символов');
+        }
         let token = message.token;
         player = room.players.get(token);
         if ((!player || player.socket?.readyState !== WebSocket.OPEN) && roster(room).length >= 8) {
@@ -318,10 +334,16 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
         if (!player) {
           if (room.players.size >= 128) return error('Достигнут предел профилей комнаты');
           token = crypto.randomBytes(20).toString('hex');
-          player = {id:crypto.randomBytes(5).toString('hex'),name:'Игрок '+(room.players.size+1),
+          player = {id:crypto.randomBytes(5).toString('hex'),name:chooseName(room,null,nickname),
             state:rules.createGame(room.shared.seed,room.shared.terrain),pose:{...spawn},lastDig:0};
           room.players.set(token,player);
           persist(room);
+        } else {
+          const name = chooseName(room,player,nickname);
+          if (player.name !== name) {
+            player.name = name;
+            persist(room);
+          }
         }
         player.socket?.close(4000,'Session continued in another tab');
         player.socket = socket;

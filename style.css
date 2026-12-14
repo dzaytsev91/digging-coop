@@ -172,6 +172,9 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 
 .room-button { margin-top: 8px; }
 .coop-status { overflow-wrap: anywhere; }
+#nickname-field { display: grid; gap: 6px; margin: 0 0 12px; color: var(--muted); font-size: .82rem; }
+#nickname { min-width: 0; width: min(100%, 300px); border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; background: #101914; color: var(--ink); font: inherit; font-size: 1rem; }
+#nickname:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .coop-roster { margin-top: 9px; padding-top: 7px; border-top: 1px solid #ffffff27; }
 .coop-roster .coop-connection, #coop-players div { display: flex; justify-content: space-between; gap: 8px; color: var(--mint); font-size: .73rem; }
 

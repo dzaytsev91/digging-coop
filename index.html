@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.1">
+  <meta name="game-release" content="7.2">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=6.6">
+  <link rel="stylesheet" href="style.css?v=7.2">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="terrain.js?v=7.1"></script>
   <script defer src="logic.js?v=7.1"></script>
@@ -15,9 +15,9 @@
   <script defer src="daylight.js?v=7.1"></script>
   <script defer src="field-samples.js?v=6.3"></script>
   <script defer src="effects.js?v=7.1"></script>
-  <script defer src="world.js?v=7.1"></script>
-  <script defer src="coop.js?v=6.6"></script>
-  <script defer src="game.js?v=7.1"></script>
+  <script defer src="world.js?v=7.2"></script>
+  <script defer src="coop.js?v=7.2"></script>
+  <script defer src="game.js?v=7.2"></script>
 </head>
 <body>
   <main id="game">
@@ -82,6 +82,10 @@
         <span class="eyebrow"><span class="status-light"></span> ПОЛЕВАЯ ЭКСПЕДИЦИЯ</span>
         <h1 id="title">Глубинный<br>сигнал<span>.</span></h1>
         <p>Под заброшенной геостанцией всё ещё работают три маяка. Спускайся за капсулами, продавай руду, улучшай лопату и освещай шахту купленными лампами.</p>
+        <label id="nickname-field" for="nickname" hidden>
+          <span>Ник в общей шахте</span>
+          <input id="nickname" name="nickname" type="text" maxlength="24" autocomplete="nickname" placeholder="Например, Шахтёр">
+        </label>
         <button id="play" class="primary">Начать раскопки</button>
         <button id="create-room" class="secondary room-button" hidden>Создать общую шахту</button>
         <button id="copy-invite" class="secondary room-button" hidden>Скопировать приглашение</button>

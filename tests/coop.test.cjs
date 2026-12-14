@@ -44,12 +44,15 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
     const one = await open(pagesOrigin)
     one.send({type:'create'})
     const {id} = await one.next('created')
-    one.send({type:'join',room:id})
+    one.send({type:'join',room:id,nickname:'  Шахтёр  '})
     const first = await one.next('joined')
+    assert.equal(first.player.name,'Шахтёр')
     const two = await open(base)
-    two.send({type:'join',room:id})
+    two.send({type:'join',room:id,nickname:'Шахтёр'})
     const second = await two.next('joined')
     assert.notEqual(first.player.id,second.player.id)
+    assert.equal(second.player.name,'Шахтёр (2)')
+    assert.ok(second.snapshot.players.some(player => player.name === 'Шахтёр'))
 
     const pose = { x: 0.5, y: 0.14, z: 2, yaw: 0, pitch: -0.7, fuel: 0 }
     one.send({type:'pose',pose})
@@ -72,9 +75,10 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
     assert.equal((await two.next('pong')).id,8)
     two.socket.close()
     const reconnected = await open(pagesOrigin)
-    reconnected.send({type:'join',room:id,token:second.token})
+    reconnected.send({type:'join',room:id,token:second.token,nickname:'Геолог'})
     const restored = await reconnected.next('joined')
     assert.equal(restored.player.id,second.player.id)
+    assert.equal(restored.player.name,'Геолог')
     assert.equal(restored.player.charge,48)
     assert.deepEqual(restored.snapshot.cuts,[synced.change.cut])
   } finally {
@@ -135,7 +139,9 @@ test('SQLite imports older rooms and keeps excavation and private history after 
   }
   try {
     await start()
-    client.send({type:'join',room:id})
+    client.send({type:'join',room:id,nickname:'а'.repeat(25)})
+    assert.match((await client.next('error')).error,/24/)
+    client.send({type:'join',room:id,nickname:'Крот'})
     const joined = await client.next('joined')
     token = joined.token
     playerId = joined.player.id
@@ -151,6 +157,7 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     client.send({type:'join',room:id,token})
     const restored = await client.next('joined')
     assert.equal(restored.player.id,playerId)
+    assert.equal(restored.player.name,'Крот')
     assert.equal(restored.player.charge,47)
     assert.equal(restored.snapshot.cuts.length,1)
   } finally {

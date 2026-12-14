@@ -18,7 +18,7 @@ const Coop = (() => {
   let counter = 0;
   let lastPoseAt = -Infinity;
 
-  function connect(onSnapshot, onChange, onPlayers, onConnection, onPing) {
+  function connect(nickname, onSnapshot, onChange, onPlayers, onConnection, onPing) {
     if (!socketUrl) {
       onConnection(false, 'Для кооператива нужен адрес WebSocket-сервера');
       return;
@@ -49,7 +49,7 @@ const Coop = (() => {
         send(socket,{type:'ping',id:ping.id});
       }
 
-      socket.addEventListener('open',() => send(socket,{type:'join',room,token}));
+      socket.addEventListener('open',() => send(socket,{type:'join',room,token,nickname}));
       socket.addEventListener('message', event => {
         if (active !== socket) return;
         const message = JSON.parse(event.data);

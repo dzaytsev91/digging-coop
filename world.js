@@ -591,6 +591,41 @@ function makeWorld(container, seed) {
   const uniforms = [0x498979,0xc0a16b,0x707bb0,0x9a675f];
   let remotePlayers = [];
 
+  function drawNameplate(plate, name) {
+    if (plate.userData.nickname === name) return;
+    plate.userData.nickname = name;
+    const map = plate.material.map;
+    const {width,height} = map.image;
+    const ctx = map.image.getContext('2d');
+    ctx.clearRect(0,0,width,height);
+    ctx.font = 'bold 53px system-ui, sans-serif';
+    const textWidth = Math.min(ctx.measureText(name).width,width - 52);
+    ctx.fillStyle = 'rgba(13,24,21,0.90)';
+    ctx.beginPath();
+    ctx.roundRect((width-textWidth)/2 - 20,12,textWidth+40,height-24,16);
+    ctx.fill();
+    ctx.fillStyle = '#f0f8e9';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name,width/2,height/2,textWidth);
+    map.needsUpdate = true;
+  }
+
+  function makeNameplate(name) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 100;
+    const map = new T.CanvasTexture(canvas);
+    map.colorSpace = T.SRGBColorSpace;
+    const plate = new T.Sprite(new T.SpriteMaterial({
+      map, fog: false, depthWrite: false, toneMapped: false,
+    }));
+    plate.position.y = 1.90;
+    plate.scale.set(1.4,0.273,1);
+    drawNameplate(plate,name);
+    return plate;
+  }
+
   function updatePlayers(players) {
     remotePlayers = players;
     const present = new Set(players.map(player => player.id));
@@ -598,15 +633,22 @@ function makeWorld(container, seed) {
       if (present.has(id)) continue;
       scene.remove(avatar);
       shadowDirty = true;
+      const {material: labelMaterial} = avatar.userData.nameplate;
+      labelMaterial.map.dispose();
+      labelMaterial.dispose();
       avatar.traverse(part => {
         if (part.isMesh) part.geometry.dispose();
       });
       visitors.delete(id);
     }
     for (const player of players) {
-      if (visitors.has(player.id)) continue;
+      const existing = visitors.get(player.id);
+      if (existing) {
+        drawNameplate(existing.userData.nameplate,player.name);
+        continue;
+      }
       const avatar = new T.Group();
-      const colors = uniforms[(Number(player.name.split(' ').at(-1)) || 0) % uniforms.length];
+      const colors = uniforms[Number.parseInt(player.id.slice(0,2),16) % uniforms.length];
       const uniform = material(colors);
       const helmet = material(0xffc971);
       box(avatar,0.44,0.58,0.26,0,1.05,0,uniform);
@@ -624,6 +666,8 @@ function makeWorld(container, seed) {
         part.castShadow = true;
         part.receiveShadow = true;
       });
+      avatar.userData.nameplate = makeNameplate(player.name);
+      avatar.add(avatar.userData.nameplate);
       scene.add(avatar);
       visitors.set(player.id,avatar);
       shadowDirty = true;

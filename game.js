@@ -50,6 +50,7 @@
   let coopName = '';
   let rosterText = '';
   let coopOnline = false;
+  let enteringRoom = false;
   let revision = -1;
   let digPending = false;
 
@@ -113,9 +114,9 @@
   }
 
   function roomSnapshot(snapshot, account) {
+    coopName = account.name;
     if (!coopPlayer) {
       coopPlayer = account.id;
-      coopName = account.name;
       const position = account.position ?? spawn;
       Object.assign(player, position);
       Object.assign(lastClear, player);
@@ -156,11 +157,33 @@
   function roomConnection(online, reason) {
     coopOnline = online;
     if (!online) roomPlayers([]);
-    ui.play.disabled = !online;
+    if (reason) enteringRoom = false;
+    ui.play.disabled = !online && enteringRoom;
+    ui.nickname.disabled = enteringRoom || online;
     ui.resume.disabled = !online;
     ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
       (reason ?? 'Восстанавливаем связь с комнатой…');
     if (!online && screen === 'play') notify('Связь прервалась · ждём переподключения');
+    if (online && enteringRoom) {
+      enteringRoom = false;
+      begin();
+    }
+  }
+
+  function enterRoom() {
+    if (!Coop.room || coopOnline) {
+      begin();
+      return;
+    }
+    if (enteringRoom) return;
+    const nickname = ui.nickname.value.trim();
+    try { localStorage.setItem('depth-signal-nickname',nickname); } catch {}
+    enteringRoom = true;
+    ui.play.disabled = true;
+    ui.nickname.disabled = true;
+    ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
+    initAudio();
+    Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing);
   }
 
   async function roomAction(type, extra = {}) {
@@ -736,7 +759,7 @@
     requestAnimationFrame(tick);
   }
 
-  ui.play.addEventListener('click', begin);
+  ui.play.addEventListener('click', enterRoom);
   ui.resume.addEventListener('click', begin);
   ui['close-shop'].addEventListener('click', begin);
   ui['close-bag'].addEventListener('click', begin);
@@ -902,15 +925,19 @@
 
   if (Coop.room) {
     ui.play.textContent = 'Войти в шахту';
-    ui.play.disabled = true;
+    ui['nickname-field'].hidden = false;
+    try { ui.nickname.value = localStorage.getItem('depth-signal-nickname') ?? ''; } catch {}
+    ui.nickname.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      enterRoom();
+    });
     ui.reset.hidden = true;
     ui['copy-invite'].hidden = false;
     ui['pause-invite'].hidden = false;
     ui['exit-room'].hidden = false;
     ui['coop-status'].hidden = false;
-    ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
     ui['pause'].querySelector('p').textContent = 'Отправь приглашение, чтобы друзья вошли в эту шахту.';
-    Coop.connect(roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing);
   } else if (Coop.enabled) {
     ui['create-room'].hidden = false;
     ui['room-history'].hidden = false;
