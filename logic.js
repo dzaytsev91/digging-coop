@@ -47,6 +47,30 @@ const Excavation = (() => {
   const treasureValue = state => state.treasureCargo.reduce((sum, amount, index) => sum + amount * treasures[index].value, 0);
 
   const detectorRange = 4;
+  const shovelReach = 2.15;
+
+  function traceGround(terrain, origin, direction, range) {
+    const {x,y,z} = origin;
+    const solidAt = distance => terrain.density(
+      x + direction.x * distance, y + direction.y * distance, z + direction.z * distance,
+    ) > 0;
+    for (let previous = 0; previous < range;) {
+      const distance = Math.min(previous + 0.04, range);
+      if (solidAt(distance)) {
+        let low = previous;
+        let high = distance;
+        for (let step = 0; step < 6; step++) {
+          const middle = (low + high) / 2;
+          if (solidAt(middle)) high = middle;
+          else low = middle;
+        }
+        const point = {x:x + direction.x * high,y:y + direction.y * high,z:z + direction.z * high};
+        return { point, distance: high, clearDistance: low };
+      }
+      previous = distance;
+    }
+    return null;
+  }
 
   function detectTreasure(state, origin, aim) {
     let nearest = null;
@@ -249,7 +273,7 @@ const Excavation = (() => {
   }
 
   return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, noise, createGame,
-    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelRadius, shovelTime, jetpackStats, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
 if (typeof module !== 'undefined') module.exports = Excavation;

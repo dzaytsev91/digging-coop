@@ -550,38 +550,26 @@
     camera.position.set(player.x, player.y + 1.54 + bob, player.z);
   }
 
-  const aimProbe = new THREE.Vector3();
+  const aimOrigin = new THREE.Vector3();
   function aim(pickMinerals = true) {
     camera.getWorldDirection(ray);
-    const start = camera.position;
-    const { density, bedrock } = state.terrain;
-    const range = 4.65;
-    let previous = 0;
-    for (let distance = 0.04; distance <= range; distance += 0.045) {
-      aimProbe.copy(start).addScaledVector(ray, distance);
-      if (density(aimProbe.x, aimProbe.y, aimProbe.z) <= 0) {
-        previous = distance;
-        continue;
-      }
-      let low = previous;
-      let high = distance;
-      for (let i = 0; i < 6; i++) {
-        const half = (low + high) / 2;
-        aimProbe.copy(start).addScaledVector(ray, half);
-        if (density(aimProbe.x, aimProbe.y, aimProbe.z) > 0) high = half;
-        else low = half;
-      }
-      const deposit = pickMinerals ? world.aimDeposit(start, ray, low) : null;
+    const start = aimOrigin.set(player.x, player.y + 1.54, player.z);
+    const range = pickMinerals ? rules.shovelReach : 4.65;
+    const ground = rules.traceGround(state.terrain, start, ray, range);
+    if (pickMinerals) {
+      const deposit = world.aimDeposit(start, ray, ground?.clearDistance ?? range);
       if (deposit) return deposit;
-      const point = start.clone().addScaledVector(ray, high);
-      const {x, y, z} = point;
-      const e = 0.07;
-      const normal = new THREE.Vector3(density(x-e,y,z) - density(x+e,y,z),
-        density(x,y-e,z) - density(x,y+e,z), density(x,y,z-e) - density(x,y,z+e)).normalize();
-      if (!normal.lengthSq()) normal.copy(ray).negate();
-      return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : 1 };
     }
-    return pickMinerals ? world.aimDeposit(start, ray, range) : null;
+    if (!ground) return null;
+
+    const { density, bedrock } = state.terrain;
+    const point = new THREE.Vector3().copy(ground.point);
+    const {x, y, z} = point;
+    const e = 0.07;
+    const normal = new THREE.Vector3(density(x-e,y,z) - density(x+e,y,z),
+      density(x,y-e,z) - density(x,y+e,z), density(x,y,z-e) - density(x,y,z+e)).normalize();
+    if (!normal.lengthSq()) normal.copy(ray).negate();
+    return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : 1 };
   }
 
   function label(target) {

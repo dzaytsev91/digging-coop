@@ -25,39 +25,29 @@ function poseOf(value) {
     vy:Number.isFinite(value.vy) ? Math.min(13,Math.max(-13,value.vy)) : 0};
 }
 
-function aim(terrain, pose, depositId) {
+function aim(terrain, pose, range, depositId) {
   const cp = Math.cos(pose.pitch);
   const direction = {x:-Math.sin(pose.yaw)*cp,y:Math.sin(pose.pitch),z:-Math.cos(pose.yaw)*cp};
   const origin = {x:pose.x,y:pose.y+1.54,z:pose.z};
   function at(distance) {
     return {x:origin.x+direction.x*distance,y:origin.y+direction.y*distance,z:origin.z+direction.z*distance};
   }
-  let ground = null;
-  let distance = 4.7;
-  for (let d=0.05; d<=4.7; d+=0.038) {
-    const point = at(d);
-    if (terrain.density(point.x,point.y,point.z) <= 0) continue;
-    let low = d-0.038, high = d;
-    for (let i=0;i<5;i++) {
-      const mid = (low+high)/2, probe = at(mid);
-      if (terrain.density(probe.x,probe.y,probe.z)>0) high = mid;
-      else low = mid;
-    }
-    distance = high;
-    ground = at(high);
-    break;
-  }
+  const ground = rules.traceGround(terrain,origin,direction,range);
   if (Number.isInteger(depositId)) {
-    const deposit = terrain.nearby({xMin:origin.x-5,xMax:origin.x+5,yMin:origin.y-5,yMax:origin.y+5,
-      zMin:origin.z-5,zMax:origin.z+5}).find(ore => ore.id === depositId);
+    const padding = range + 1;
+    const deposit = terrain.nearby({xMin:origin.x-padding,xMax:origin.x+padding,yMin:origin.y-padding,yMax:origin.y+padding,
+      zMin:origin.z-padding,zMax:origin.z+padding}).find(ore => ore.id === depositId);
     if (!deposit || !terrain.isExposed(deposit)) return null;
     const dx = deposit.x-origin.x, dy = deposit.y-origin.y, dz = deposit.z-origin.z;
     const t = dx*direction.x+dy*direction.y+dz*direction.z;
-    const deviation = Math.sqrt(Math.max(0,dx*dx+dy*dy+dz*dz-t*t));
-    if (t <= 0 || deviation > deposit.radius*1.28 || t > distance + deposit.radius) return null;
-    return {deposit,point:at(Math.max(0.1,t-deposit.radius*0.55)),direction};
+    const deviationSquared = Math.max(0,dx*dx+dy*dy+dz*dz-t*t);
+    const hitRadiusSquared = (deposit.radius*1.28)**2;
+    if (t <= 0 || deviationSquared > hitRadiusSquared) return null;
+    const contact = Math.max(0,t-Math.sqrt(hitRadiusSquared-deviationSquared));
+    if (contact > range || t > (ground?.distance ?? range) + deposit.radius) return null;
+    return {deposit,point:at(contact),direction};
   }
-  return ground ? {point:ground,direction} : null;
+  return ground ? {point:ground.point,direction} : null;
 }
 
 function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {}) {
@@ -194,7 +184,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     if (action.type === 'dig') {
       const now = Date.now();
       if (now - player.lastDig < rules.shovelTime(state)*1000 - 120) return {status:'waiting'};
-      const target = aim(shared.terrain,player.pose,action.depositId);
+      const target = aim(shared.terrain,player.pose,rules.shovelReach,action.depositId);
       if (!target) return {status:'empty'};
       player.lastDig = now;
       state.found = shared.found;
@@ -207,7 +197,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       return {...result,point:target.point};
     }
     if (action.type === 'lamp') {
-      const target = aim(shared.terrain,player.pose);
+      const target = aim(shared.terrain,player.pose,4.65);
       if (!target || target.point.y >= 0) return {status:'position'};
       const point = {x:target.point.x-target.direction.x*0.26,y:target.point.y-target.direction.y*0.26,
         z:target.point.z-target.direction.z*0.26};

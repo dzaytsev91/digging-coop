@@ -343,7 +343,7 @@ function makeTerrainMeshes(scene) {
   const raycaster = new T.Raycaster();
   function aim(origin, direction, distance) {
     raycaster.set(origin, direction);
-    raycaster.far = distance + 0.025;
+    raycaster.far = Math.min(Excavation.shovelReach,distance + 0.025);
     const hit = raycaster.intersectObjects(rocks.children, true)[0];
     return hit ? { point: hit.point, deposit: hit.object.userData.deposit } : null;
   }

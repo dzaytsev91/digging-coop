@@ -51,11 +51,15 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
     const second = await two.next('joined')
     assert.notEqual(first.player.id,second.player.id)
 
-    const pose = { x: 0.5, y: 0.14, z: 2, yaw: 0, pitch: -0.8, fuel: 0 }
+    const pose = { x: 0.5, y: 0.14, z: 2, yaw: 0, pitch: -1.02, fuel: 0 }
     one.send({type:'pose',pose})
     let roster = await two.next('players')
     if (!roster.players.some(player => player.z === 2)) roster = await two.next('players')
     assert.equal(roster.players.find(player=>player.id===first.player.id).z,2)
+    one.send({type:'action',id:9,action:{type:'dig',pose:{...pose,pitch:-0.55}}})
+    const distant = await one.next('result')
+    assert.equal(distant.result.status,'empty')
+    assert.equal(distant.player.charge,48)
     one.send({type:'action',id:10,action:{type:'dig',pose}})
     const dug = await one.next('result')
     assert.equal(dug.id,10)
@@ -135,7 +139,7 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     const joined = await client.next('joined')
     token = joined.token
     playerId = joined.player.id
-    client.send({type:'action',id:1,action:{type:'dig',pose:{x:0.5,y:0.14,z:2,yaw:0,pitch:-0.8}}})
+    client.send({type:'action',id:1,action:{type:'dig',pose:{x:0.5,y:0.14,z:2,yaw:0,pitch:-1.02}}})
     assert.equal((await client.next('result')).result.status,'dug')
     await server.shutdown()
     server = undefined
