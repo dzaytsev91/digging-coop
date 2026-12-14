@@ -601,7 +601,6 @@
     if (Coop.room) {
       digPending = true;
       if (soundLocally) {
-        kick = 1;
         if (!muted && audio?.state === 'running') fieldEffects?.dig();
       }
       result = await roomAction('dig',{depositId:target.deposit?.id});
@@ -621,7 +620,6 @@
     }
     const position = result.point ? new THREE.Vector3().copy(result.point) : target.point;
     world.burst(position);
-    if (!soundLocally) kick = 1;
     if (!muted && audio?.state === 'running') {
       if (result.status === 'dug') {
         if (!soundLocally) fieldEffects?.dig();
@@ -684,6 +682,7 @@
     if (swing && now >= swing.ends) {
       if (digPending) return 1;
       swing = null;
+      kick = 1;
       dig(target);
     }
     if (!swing && (digging || digRequested) && target && (!Coop.room || coopOnline)) {
@@ -745,8 +744,8 @@
           Math.hypot(player.x - previous.x, player.y - previous.y, player.z - previous.z) > 0.10)) save();
       }
     }
-    kick = Math.max(0, kick - dt * 7);
     world.render({ dt, progress, targetLit, detector, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
+    kick = Math.max(0, kick - dt * 5.5);
     requestAnimationFrame(tick);
   }
 

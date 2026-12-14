@@ -15,7 +15,6 @@ test('a sun-aligned shaft admits sunlight below 100 m and intact rock blocks it'
   assert.ok(deep.y < -100)
   assert.equal(Daylight.visibility(aligned, deep, direction), true)
   assert.equal(Daylight.visibility(Soil.create(5, []), deep, direction), false)
-  assert.ok(Daylight.beamLength(aligned, 0, openingZ, direction) > 105)
   assert.equal(Daylight.visibility(aligned, deep, Daylight.atTime(60_000).direction), false)
 })
 
@@ -42,7 +41,6 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   assert.equal(night.ambient, 0)
   const clearTerrain = { density: () => -1 }
   assert.equal(Daylight.visibility(clearTerrain, {x: 0, y: 1, z: 0}, night.direction), false)
-  assert.equal(Daylight.beamLength(clearTerrain, 0, 0, night.direction), 0)
   assert.deepEqual(Daylight.atTime(9 * minute), morning)
 })
 

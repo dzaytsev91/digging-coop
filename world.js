@@ -78,22 +78,15 @@ function makeWorld(container, seed) {
   const hemisphere = new T.HemisphereLight(0xffe6c6, 0x7d625e, 0);
   scene.add(hemisphere);
 
-  function daylightSource(direction, tint, intensity, resolution) {
-    const light = new T.DirectionalLight(tint, intensity);
-    light.target.position.set(0, -55, 0);
-    light.position.copy(light.target.position).addScaledVector(direction, 90);
-    light.castShadow = true;
-    light.shadow.mapSize.set(resolution, resolution);
-    light.shadow.bias = -0.00006;
-    light.shadow.normalBias = 0.026;
-    Object.assign(light.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 182 });
-    light.shadow.camera.updateProjectionMatrix();
-    scene.add(light, light.target);
-    return light;
-  }
+  const sunLight = new T.DirectionalLight(0xffe1b5, 0);
+  sunLight.target.position.set(0, -55, 0);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.bias = -0.00015;
+  sunLight.shadow.normalBias = 0.045;
+  Object.assign(sunLight.shadow.camera, { left: -30, right: 30, near: 1, far: 182 });
+  scene.add(sunLight, sunLight.target);
 
-  const sunLight = daylightSource(sunDirection, 0xffe1b5, 0, 2048);
-  const fillLight = daylightSource(Daylight.skyFill, 0xb9dcec, 0, 1024);
   function material(color, props = {}) {
     return new T.MeshLambertMaterial({ color, ...props });
   }
@@ -136,6 +129,7 @@ function makeWorld(container, seed) {
   groundGeometry.setIndex(surrounding);
   groundGeometry.computeVertexNormals();
   const landscape = new T.Mesh(groundGeometry, material(0xa66a52, { flatShading: true }));
+  landscape.material.shadowSide = T.DoubleSide;
   landscape.name = 'Surrounding landscape';
   landscape.rotation.x = -Math.PI / 2;
   scene.add(landscape);
@@ -258,50 +252,19 @@ function makeWorld(container, seed) {
     }
   }
 
+  const scenery = [];
   scene.traverse(object => {
     if (!object.isMesh || object === sky) return;
     object.castShadow = true;
     object.receiveShadow = true;
+    scenery.push(object);
   });
+  scene.updateMatrixWorld(true);
 
   const terrainMeshes = makeTerrainMeshes(scene);
-  const beamMaterial = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    blending: T.AdditiveBlending,
-    uniforms: { brightness: { value: 0 } },
-    vertexShader: `
-      varying vec2 beamUV;
-      void main() {
-        beamUV = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
-      }`,
-    fragmentShader: `
-      varying vec2 beamUV;
-      uniform float brightness;
-      void main() {
-        float core = pow(max(0., 1. - abs(2. * beamUV.x - 1.)), 2.2);
-        float envelope = smoothstep(0., .08, beamUV.y) * (1. - smoothstep(.93, 1., beamUV.y));
-        gl_FragColor = vec4(1., .78, .44, core * envelope * .057 * brightness);
-      }`,
-  });
-  const sheetsPerRay = 3;
-  const maxBeams = 180;
-  const beamMesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), beamMaterial, maxBeams * sheetsPerRay);
-  beamMesh.count = 0;
-  beamMesh.frustumCulled = false;
-  beamMesh.renderOrder = 2;
-  scene.add(beamMesh);
-  const beamTransform = new T.Object3D();
-  const beamAlignment = new T.Quaternion();
-  const beamTwist = new T.Quaternion();
-  const up = new T.Vector3(0, 1, 0);
   let terrain;
-  let daylightDirty = true, shadowDirty = true;
+  let shadowDirty = true;
   let lastShadow = -Infinity;
-  let rays = [];
-  let skyOpenings;
 
   function updateDaylight(milliseconds) {
     const previous = daylight;
@@ -309,25 +272,19 @@ function makeWorld(container, seed) {
     skyDirection.copy(daylight.direction);
     sky.material.uniforms.direct.value = daylight.direct;
     sky.material.uniforms.ambient.value = daylight.ambient;
-    beamMaterial.uniforms.brightness.value = daylight.direct;
     scene.fog.color.copy(nightFog).lerp(dayFog, daylight.ambient);
     sunLight.intensity = 2.45 * daylight.direct;
-    fillLight.intensity = 0.52 * daylight.ambient;
-    hemisphere.intensity = 0.13 * daylight.ambient;
+    hemisphere.intensity = 0.10 * daylight.ambient;
     amber.emissiveIntensity = daylight.ambient;
-    if (daylight.ambient > 0 && previous.ambient === 0) shadowDirty = true;
-    beamMesh.visible = daylight.direct > 0;
-    if (!beamMesh.visible) return daylight.minuteOfDay;
 
-    if (previous.direct === 0 || daylightDirty && lastShadow === -Infinity ||
-        sunDirection.dot(skyDirection) < Math.cos(Math.PI / 180)) {
+    if (daylight.direct > 0 && (lastShadow === -Infinity || previous.direct === 0 ||
+        sunDirection.dot(skyDirection) < Math.cos(Math.PI / 180))) {
       sunDirection.copy(skyDirection);
       sunLight.position.copy(sunLight.target.position).addScaledVector(sunDirection, 90);
-      const verticalSpan = 18 * sunDirection.y + 57 * Math.hypot(sunDirection.x, sunDirection.z);
+      const verticalSpan = 24 * sunDirection.y + 57 * Math.hypot(sunDirection.x, sunDirection.z);
       sunLight.shadow.camera.top = verticalSpan;
       sunLight.shadow.camera.bottom = -verticalSpan;
       sunLight.shadow.camera.updateProjectionMatrix();
-      daylightDirty = true;
       shadowDirty = true;
     }
     return daylight.minuteOfDay;
@@ -336,47 +293,7 @@ function makeWorld(container, seed) {
   function updateGround(nextTerrain, area) {
     terrain = nextTerrain;
     terrainMeshes.update(terrain, area);
-    if (!area || area.yMax >= -0.15) {
-      skyOpenings = undefined;
-      daylightDirty = true;
-    } else if (daylight.direct > 0 && rays.some(ray => touchesBeam(area,ray))) {
-      daylightDirty = true;
-    }
-    shadowDirty = true;
-  }
-
-  function touchesBeam(area, ray) {
-    const near = Math.max(0,-area.yMax / sunDirection.y);
-    if (ray.length+0.38 < near) return false;
-    const far = Math.max(near,-area.yMin / sunDirection.y);
-    const x0 = ray.x - sunDirection.x*near, x1 = ray.x - sunDirection.x*far;
-    const z0 = ray.z - sunDirection.z*near, z1 = ray.z - sunDirection.z*far;
-    return Math.max(x0,x1)>=area.xMin && Math.min(x0,x1)<=area.xMax &&
-      Math.max(z0,z1)>=area.zMin && Math.min(z0,z1)<=area.zMax;
-  }
-
-  function rebuildDaylight() {
-    let count = 0;
-    rays = [];
-    daylightDirty = false;
-    skyOpenings ??= [...Daylight.openings(terrain, 0.42)];
-    beamAlignment.setFromUnitVectors(up, sunDirection);
-    for (const {x, z} of skyOpenings) {
-      if (count >= maxBeams * sheetsPerRay) break;
-      const length = Daylight.beamLength(terrain, x, z, sunDirection);
-      rays.push({x,z,length});
-      if (length < 0.7) continue;
-      beamTransform.position.set(x, 0, z).addScaledVector(sunDirection, -length * 0.5);
-      beamTransform.scale.set(0.52, length, 1);
-      for (let sheet = 0; sheet < sheetsPerRay; sheet++) {
-        beamTwist.setFromAxisAngle(up, sheet * Math.PI / sheetsPerRay);
-        beamTransform.quaternion.copy(beamAlignment).multiply(beamTwist);
-        beamTransform.updateMatrix();
-        beamMesh.setMatrixAt(count++, beamTransform.matrix);
-      }
-    }
-    beamMesh.count = count;
-    beamMesh.instanceMatrix.needsUpdate = true;
+    if (!area) shadowDirty = true;
   }
 
   function collectDeposit(deposit) {
@@ -441,14 +358,21 @@ function makeWorld(container, seed) {
     fixture.add(globe);
     box(fixture, 0.19, 0.035, 0.19, 0, -0.104, 0, teal);
     box(fixture, 0.125, 0.022, 0.125, 0, 0.103, 0, dark);
+    fixture.traverse(part => {
+      if (!part.isMesh || part === globe) return;
+      part.castShadow = true;
+      part.receiveShadow = true;
+    });
     fixtures.add(fixture);
     fixturesList.push(fixture);
+    shadowDirty = true;
   }
 
   function setLamps(points) {
     fixtures.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
     fixtures.clear();
     fixturesList.length = 0;
+    shadowDirty = true;
     for (const point of points) addLamp(point);
   }
 
@@ -485,6 +409,25 @@ function makeWorld(container, seed) {
   box(heldTool, 0.064, 0.2, 0.047, 0, 0.22, 0.014, dark);
   heldTool.traverse(object => { if (object.isMesh) object.receiveShadow = true; });
   const toolColors = [0x899490, 0xa5ad9b, 0x7d9caa, 0xc3bb87, 0x6bb2a0, 0xc2d7cc];
+  const idleGrip = new T.Vector3(0.40, -0.29, -0.72);
+  const strikingGrip = new T.Vector3(0.20, -0.39, -0.97);
+
+  function animateShovel({progress, kick, sway}) {
+    const brace = T.MathUtils.smoothstep(progress, 0, 0.35);
+    const drive = T.MathUtils.smoothstep(progress, 0.35, 1);
+    const returnStroke = T.MathUtils.smoothstep(kick, 0, 1);
+    const lift = 4 * kick * (1 - kick);
+    heldTool.position.copy(idleGrip);
+    heldTool.position.y -= 0.075 * brace;
+    heldTool.position.z += 0.11 * brace;
+    heldTool.position.lerp(strikingGrip, drive);
+    heldTool.position.x += sway * 0.015 * (1 - drive);
+    heldTool.position.lerp(strikingGrip, returnStroke);
+    heldTool.position.y += lift * 0.12;
+    const pitch = T.MathUtils.lerp(-0.56 + 0.31 * brace, -1.80, drive);
+    heldTool.rotation.set(T.MathUtils.lerp(pitch, -1.80, returnStroke) + 0.22 * lift, -0.11, 0.11);
+  }
+
   const detector = new T.Group();
   detector.name = 'Металлоискатель';
   camera.add(detector);
@@ -567,10 +510,18 @@ function makeWorld(container, seed) {
     displayTexture.needsUpdate = true;
   }
 
+  const shadowProbe = new T.Raycaster();
+  const shadowOrigin = new T.Vector3();
+  const shadowHits = [];
+  shadowProbe.far = 182;
+
   function isLit(point) {
-    return (daylight.direct > 0.015 && Daylight.visibility(terrain, point, sunDirection)) ||
-      (daylight.ambient > 0.04 && Daylight.visibility(terrain, point, Daylight.skyFill)) ||
-      fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2);
+    if (fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2)) return true;
+    if (daylight.direct <= 0.015 || !Daylight.visibility(terrain, point, sunDirection)) return false;
+    shadowProbe.set(shadowOrigin.copy(point).addScaledVector(sunDirection, 0.055), sunDirection);
+    shadowHits.length = 0;
+    shadowProbe.intersectObjects(scenery, false, shadowHits);
+    return shadowHits.length === 0;
   }
 
   const visitors = new Map();
@@ -583,6 +534,7 @@ function makeWorld(container, seed) {
     for (const [id,avatar] of visitors) {
       if (present.has(id)) continue;
       scene.remove(avatar);
+      shadowDirty = true;
       avatar.traverse(part => {
         if (part.isMesh) part.geometry.dispose();
       });
@@ -604,9 +556,14 @@ function makeWorld(container, seed) {
       }
       avatar.position.set(player.x,player.y,player.z);
       avatar.rotation.y = player.yaw;
-      avatar.traverse(part => { if (part.isMesh) part.receiveShadow = true; });
+      avatar.traverse(part => {
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        part.receiveShadow = true;
+      });
       scene.add(avatar);
       visitors.set(player.id,avatar);
+      shadowDirty = true;
     }
   }
 
@@ -615,11 +572,14 @@ function makeWorld(container, seed) {
     for (const player of remotePlayers) {
       const avatar = visitors.get(player.id);
       if (!avatar) continue;
+      const angle = player.yaw-avatar.rotation.y;
+      const turn = Math.atan2(Math.sin(angle),Math.cos(angle));
+      if (Math.hypot(player.x-avatar.position.x,player.y-avatar.position.y,player.z-avatar.position.z) > 0.02 ||
+          Math.abs(turn) > 0.04) shadowDirty = true;
       avatar.position.x += (player.x-avatar.position.x)*amount;
       avatar.position.y += (player.y-avatar.position.y)*amount;
       avatar.position.z += (player.z-avatar.position.z)*amount;
-      const angle = player.yaw-avatar.rotation.y;
-      avatar.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle))*amount;
+      avatar.rotation.y += turn*amount;
     }
   }
 
@@ -640,11 +600,10 @@ function makeWorld(container, seed) {
     adjustResolution(frame.dt);
     const built = terrainMeshes.drain(terrain,camera.position);
     if (built) shadowDirty = true;
+    animatePlayers(frame.dt);
     const now = performance.now();
-    const updateBeams = daylight.direct > 0 && daylightDirty;
-    if (daylight.ambient > 0 && (built || now-lastShadow >= 145) && (shadowDirty || updateBeams)) {
-      if (updateBeams) rebuildDaylight();
-      renderer.shadowMap.needsUpdate = shadowDirty;
+    if (daylight.direct > 0 && shadowDirty && (built || now-lastShadow >= 145)) {
+      renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
       lastShadow = now;
     }
@@ -656,10 +615,7 @@ function makeWorld(container, seed) {
     detector.position.y = T.MathUtils.lerp(detector.position.y, searching ? -0.26 : -0.91, Math.min(1, frame.dt * 8));
     detector.visible = detector.position.y > -0.82;
     if (detector.visible) drawDetector(searching ? frame.detector : null);
-    const windup = Math.sin(Math.PI * frame.progress);
-    heldTool.position.set(0.40 + frame.sway * 0.018, -0.25 - windup * 0.10 + frame.kick * 0.12,
-      -0.73 + windup * 0.13 - frame.kick * 0.16);
-    heldTool.rotation.set(-0.35 + windup * 0.35 - frame.kick * 0.65, -0.36, -0.53 + frame.kick * 0.3);
+    animateShovel(frame);
     blade.scale.setScalar(0.87 + frame.toolLevel * 0.13);
     bladeMat.color.setHex(toolColors[frame.toolLevel]);
     const exposed = frame.target && frame.targetLit;
@@ -671,7 +627,6 @@ function makeWorld(container, seed) {
       impactRing.scale.setScalar(1 - 0.24 * frame.kick);
     }
     animateDust(frame.dt);
-    animatePlayers(frame.dt);
     renderer.render(scene, camera);
   }
 
