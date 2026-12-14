@@ -111,6 +111,7 @@ const Soil = (() => {
     const buckets = new Map();
     const deposits = new Map();
     const treasures = [];
+    const detectorTargets = [];
     const idAt = (x, depth, z) => (depth * size + z + edge) * size + x + edge;
     function coordinates(id) {
       return {
@@ -125,12 +126,14 @@ const Soil = (() => {
       const capsule = type.capsule !== undefined;
       const centerOffset = (axis) => (noise(x, depth, z, seed ^ axis) - 0.5) * 0.43;
       const shallow = depth === 0;
-      deposits.set(id, {
+      const deposit = {
         id, ...type, x: x + 0.5 + (capsule ? 0 : centerOffset(11)),
         y: shallow ? -0.43 + centerOffset(28) * 0.14 : -depth - 0.5 + (capsule ? 0 : centerOffset(28) * 0.34),
         z: z + 0.5 + (capsule ? 0 : centerOffset(47)),
         radius: capsule ? 0.33 : shallow ? 0.25 : 0.24 + 0.10 * noise(x, depth, z, seed ^ 71),
-      });
+      };
+      deposits.set(id, deposit);
+      if (capsule) detectorTargets.push(deposit);
     }
 
     for (let depth = 0; depth < layers - 1; depth++) {
@@ -159,6 +162,7 @@ const Soil = (() => {
         radius: treasureKinds[treasure].radius, treasure,
       };
       treasures.push(point);
+      detectorTargets.push(point);
       deposits.set(idAt(x, depth, z), point);
     });
 
@@ -252,7 +256,7 @@ const Soil = (() => {
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
 
-    return { cuts, collected, treasures, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, collect, migrate };
+    return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, collect, migrate };
   }
 
   return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, resumeNearExcavation, depositChance, bounds, noise, create };

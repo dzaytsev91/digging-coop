@@ -73,19 +73,29 @@ function makeFieldEffects(context) {
     engineVolume.gain.setTargetAtTime(power ? 0.24 + 0.075 * level : 0, now, power ? 0.065 : 0.05);
   }
 
-  function detectorPing(strength) {
+  function detectorPing(strength, capsule) {
     const tone = context.createOscillator();
     const volume = context.createGain();
     const now = context.currentTime;
-    tone.type = 'sine';
-    tone.frequency.value = 540 + strength * 2.2;
+    tone.type = capsule ? 'triangle' : 'sine';
+    const frequency = (capsule ? 720 : 540) + strength * 2.2;
+    tone.frequency.setValueAtTime(frequency, now);
+    const peak = 0.085 * (0.65 + strength / 280);
     volume.gain.setValueAtTime(0.001, now);
-    volume.gain.linearRampToValueAtTime(0.085 * (0.65 + strength / 280), now + 0.014);
-    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.104);
+    volume.gain.linearRampToValueAtTime(peak, now + 0.014);
+    if (capsule) {
+      volume.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+      tone.frequency.setValueAtTime(frequency * 1.4, now + 0.072);
+      volume.gain.setValueAtTime(0.001, now + 0.072);
+      volume.gain.linearRampToValueAtTime(peak, now + 0.084);
+      volume.gain.exponentialRampToValueAtTime(0.001, now + 0.142);
+    } else {
+      volume.gain.exponentialRampToValueAtTime(0.001, now + 0.104);
+    }
     tone.connect(volume).connect(context.destination);
     tone.onended = () => { tone.disconnect(); volume.disconnect(); };
     tone.start(now);
-    tone.stop(now + 0.11);
+    tone.stop(now + (capsule ? 0.148 : 0.11));
   }
 
   return {

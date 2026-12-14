@@ -75,7 +75,7 @@ const Excavation = (() => {
   function detectTreasure(state, origin, aim) {
     let nearest = null;
     let distance = detectorRange;
-    for (const find of state.terrain.treasures) {
+    for (const find of state.terrain.detectorTargets) {
       if (state.terrain.collected.has(find.id)) continue;
       const measured = Math.hypot(find.x - origin.x, find.y - origin.y, find.z - origin.z);
       if (measured >= distance) continue;
@@ -89,7 +89,7 @@ const Excavation = (() => {
     const closeness = 1 - distance / detectorRange;
     const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
     const aimBand = facing >= Math.cos(Math.PI / 12) ? 2 : facing >= Math.SQRT1_2 ? 1 : 0;
-    return { distance, strength, facing, dx, dy, dz, aimBand };
+    return { distance, strength, facing, dx, dy, dz, aimBand, capsule: nearest.capsule !== undefined };
   }
 
   function detectorInterval(distance) {

@@ -25,6 +25,16 @@ test('a roof blocks sun even in a shallow tunnel while the adjoining open mouth 
   const { direction } = Daylight.atTime(3 * 60_000)
   assert.equal(Daylight.visibility(sloped, {x: 0, y: -3.4, z: 0}, direction), true)
   assert.equal(Daylight.visibility(sloped, {x: 2.75, y: -3.4, z: 0}, direction), false)
+  const fill = Daylight.createDiffuseField(Soil.edge)
+  fill.rebuild(sloped)
+  const mouth = fill.exposureAt({x:0.25,y:-0.75,z:0.25})
+  const aroundBend = fill.exposureAt({x:2.75,y:-3.25,z:0.25})
+  assert.ok(mouth > aroundBend && aroundBend > 0)
+  assert.equal(fill.exposureAt({x:6.25,y:-3.25,z:0.25}),0)
+  assert.equal(fill.exposureAt({x:0.25,y:-12.25,z:0.25}),0)
+  fill.rebuild(Soil.create(5, []))
+  assert.equal(fill.exposureAt({x:0.25,y:-0.75,z:0.25}),0)
+  assert.equal(fill.exposureAt({x:0,y:1,z:0}),1)
 })
 
 test('sunlight crosses the sky at an angle and turns off at night on a repeating clock', () => {

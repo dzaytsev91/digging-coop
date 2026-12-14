@@ -13,6 +13,7 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   const facing = game.detectTreasure(state,point,{x:0,y:0,z:-1})
   const away = game.detectTreasure(state,point,{x:0,y:0,z:1})
   assert.equal(facing.distance,2)
+  assert.equal(facing.capsule,false)
   assert.equal(away.distance,2)
   assert.ok(facing.strength > away.strength + 30)
   assert.equal(facing.aimBand,2)
@@ -37,6 +38,20 @@ test('found treasure survives a reload, pays separately and cannot be sold again
   assert.equal(game.exchangeTreasures(restored),game.treasures[find.treasure].value)
   assert.equal(game.exchangeTreasures(restored),0)
   assert.equal(restored.credits,game.treasures[find.treasure].value)
+})
+
+test('the metal detector distinguishes buried capsules and stops responding once collected', () => {
+  const state = game.createGame(5)
+  const {x,depth,z} = game.capsules[0]
+  const capsule = state.terrain.depositAt(x,depth,z)
+  const origin = {x:capsule.x,y:capsule.y-2,z:capsule.z}
+  const direction = {x:0,y:1,z:0}
+  assert.equal(state.terrain.isExposed(capsule),false)
+  const signal = game.detectTreasure(state,origin,direction)
+  assert.equal(signal.capsule,true)
+  assert.equal(signal.distance,2)
+  state.terrain.collect(capsule.id)
+  assert.notEqual(game.detectTreasure(state,origin,direction)?.capsule,true)
 })
 
 test('starter jetpack has limited lift and subsequent levels improve speed and capacity', () => {

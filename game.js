@@ -423,11 +423,10 @@
         return marker;
       }));
     }
-    const next = rules.capsules.find((_, index) => !state.found[index]);
+    const next = state.found.some(found => !found);
     ui.objective.textContent = state.won ? 'Связь восстановлена' :
       next ? 'Найти сигнальные капсулы' : 'Передать сигнал на станции';
-    ui.signal.textContent = next ? next.name + ' · ' + next.depth + '–' + (next.depth + 1) + ' м · ' +
-      directionTo(next.x + 0.5, next.z + 0.5) :
+    ui.signal.textContent = next ? 'Металлоискатель подаёт двойной сигнал рядом с капсулой.' :
       state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
     ui.prompt.textContent = stationInReach() ? (touch ? 'Стойка магазина' : 'E · магазин') :
       state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
@@ -686,7 +685,7 @@
     if (!signal) lastDetectorPing = -Infinity;
     if (signal && !muted && audio?.state === 'running' &&
       now - lastDetectorPing >= rules.detectorInterval(signal.distance) * 1000) {
-      fieldEffects?.detectorPing(signal.strength);
+      fieldEffects?.detectorPing(signal.strength,signal.capsule);
       lastDetectorPing = now;
     }
     return signal;

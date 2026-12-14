@@ -1,6 +1,6 @@
 'use strict';
 
-function makeTerrainMeshes(scene) {
+function makeTerrainMeshes(scene, applySkyExposure) {
   const T = THREE;
   const { edge, layers, chunkSize } = Soil;
   const grid = 8;
@@ -82,6 +82,7 @@ function makeTerrainMeshes(scene) {
   const gold = new T.MeshStandardMaterial({ color: 0xefbd58, roughness: 0.37, metalness: 0.22, emissive: 0x221404 });
   const wood = new T.MeshStandardMaterial({ color: 0x8e5732, roughness: 0.8 });
   const stoneGreen = new T.MeshStandardMaterial({ color: 0x48cb8c, roughness: 0.29, emissive: 0x062b1d });
+  [dirtMaterial, oreMaterial, capsuleMaterial, gold, wood, stoneGreen].forEach(applySkyExposure);
 
   function treasureMesh(kind) {
     const cache = new T.Group();

@@ -39,7 +39,67 @@ const Daylight = (() => {
     return true;
   }
 
-  return { atTime, visibility };
+  function createDiffuseField(edge) {
+    const spacing = 0.5;
+    const width = Math.round(edge * 2 / spacing);
+    const layers = 20;
+    const layerSize = width * width;
+    const data = new Uint8Array(layerSize * layers * 4);
+    const steps = new Int8Array(layerSize * layers);
+    const queue = new Int32Array(steps.length);
+
+    function rebuild(terrain) {
+      data.fill(0);
+      steps.fill(0);
+      let end = 0;
+      function visit(x, y, z, step) {
+        const index = x + width * z + layerSize * y;
+        if (steps[index] > 0) return;
+        const brightness = Math.round(215 * (1 - (step - 1) / layers));
+        // Give the rock beside an air cell the same incoming light, but only pass it along through air.
+        data[index * 4] = Math.max(data[index * 4], brightness);
+        if (steps[index] === -1) return;
+        const solid = terrain.density((x + 0.5) * spacing - edge,
+          -(y + 0.5) * spacing,(z + 0.5) * spacing - edge) > 0.014;
+        if (solid && step === 1) {
+          data[index * 4] = 0;
+        }
+        steps[index] = solid ? -1 : step;
+        if (!solid) queue[end++] = index;
+      }
+
+      for (let z = 0; z < width; z++) {
+        for (let x = 0; x < width; x++) visit(x, 0, z, 1);
+      }
+      for (let cursor = 0; cursor < end; cursor++) {
+        const index = queue[cursor];
+        const step = steps[index] + 1;
+        if (step > layers) continue;
+        const x = index % width;
+        const z = Math.floor(index / width) % width;
+        const y = Math.floor(index / layerSize);
+        if (x > 0) visit(x - 1, y, z, step);
+        if (x < width - 1) visit(x + 1, y, z, step);
+        if (z > 0) visit(x, y, z - 1, step);
+        if (z < width - 1) visit(x, y, z + 1, step);
+        if (y > 0) visit(x, y - 1, z, step);
+        if (y < layers - 1) visit(x, y + 1, z, step);
+      }
+    }
+
+    function exposureAt({x,y,z}) {
+      if (y >= 0) return 1;
+      const column = Math.floor((x + edge) / spacing);
+      const row = Math.floor((z + edge) / spacing);
+      const layer = Math.floor(-y / spacing);
+      if (column < 0 || column >= width || row < 0 || row >= width || layer >= layers) return 0;
+      return data[4 * (column + width * row + layerSize * layer)] / 255;
+    }
+
+    return { spacing, width, layers, data, rebuild, exposureAt };
+  }
+
+  return { atTime, visibility, createDiffuseField };
 })();
 
 if (typeof module !== 'undefined') module.exports = Daylight;

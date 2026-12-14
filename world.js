@@ -77,6 +77,52 @@ function makeWorld(container, seed) {
 
   const hemisphere = new T.HemisphereLight(0xffe6c6, 0x7d625e, 0);
   scene.add(hemisphere);
+  const diffuseField = Daylight.createDiffuseField(Soil.edge);
+  const skyTexture = new T.DataTexture(diffuseField.data,diffuseField.width,diffuseField.width * diffuseField.layers);
+  skyTexture.magFilter = skyTexture.minFilter = T.LinearFilter;
+  skyTexture.needsUpdate = true;
+  let skyFieldDirty = true;
+  let lastSkyField = -Infinity;
+
+  function applySkyExposure(material) {
+    const compile = material.onBeforeCompile;
+    material.customProgramCacheKey = () => compile.toString() + ':sky-exposure';
+    material.onBeforeCompile = shader => {
+      compile.call(material,shader);
+      shader.uniforms.skyExposure = {value:skyTexture};
+      shader.vertexShader = 'varying vec3 skyExposurePosition;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>',
+        'skyExposurePosition = (modelMatrix * vec4(transformed, 1.)).xyz;\n#include <project_vertex>',
+      );
+      shader.fragmentShader = `
+        varying vec3 skyExposurePosition;
+        uniform sampler2D skyExposure;
+        float sampleSkyExposure(vec3 point) {
+          if (point.y >= 0.) return 1.;
+          vec2 horizontal = (point.xz + ${Soil.edge.toFixed(1)}) / ${diffuseField.spacing.toFixed(1)};
+          float width = ${diffuseField.width.toFixed(1)};
+          float layers = ${diffuseField.layers.toFixed(1)};
+          float depth = -point.y / ${diffuseField.spacing.toFixed(1)};
+          if (depth >= layers || any(lessThan(horizontal, vec2(0.))) ||
+              any(greaterThanEqual(horizontal, vec2(width)))) return 0.;
+          vec2 uv = clamp(horizontal, vec2(.5), vec2(width - .5)) / width;
+          float slice = clamp(depth - .5, 0., layers - 1.);
+          float lower = floor(slice);
+          float upper = min(lower + 1., layers - 1.);
+          float a = texture2D(skyExposure, vec2(uv.x, (uv.y + lower) / layers)).r;
+          float b = texture2D(skyExposure, vec2(uv.x, (uv.y + upper) / layers)).r;
+          return mix(a, b, fract(slice));
+        }
+      ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        vec3 airSide = skyExposurePosition + inverseTransformDirection(normal, viewMatrix) * .32;
+        float exposure = sampleSkyExposure(airSide);
+        float bounce = min(.72, 2.4 * exposure);
+        reflectedLight.indirectDiffuse *= mix(exposure, bounce, smoothstep(0., 2., -airSide.y));
+      `);
+    };
+    return material;
+  }
 
   const sunLight = new T.DirectionalLight(0xffe1b5, 0);
   sunLight.target.position.set(0, -55, 0);
@@ -88,7 +134,7 @@ function makeWorld(container, seed) {
   scene.add(sunLight, sunLight.target);
 
   function material(color, props = {}) {
-    return new T.MeshLambertMaterial({ color, ...props });
+    return applySkyExposure(new T.MeshLambertMaterial({ color, ...props }));
   }
 
   function box(parent, width, height, depth, x, y, z, mat) {
@@ -197,7 +243,16 @@ function makeWorld(container, seed) {
   bannerContext.fillText('СНАБЖЕНИЕ', 256, 65);
   const bannerTexture = new T.CanvasTexture(banner);
   bannerTexture.colorSpace = T.SRGBColorSpace;
-  box(kiosk, 2.32, 0.43, 0.065, 0, 2.13, 0.85, material(0xffffff, { map: bannerTexture }));
+  const bannerMaterial = material(0xffffff, {
+    map: bannerTexture, emissive: 0xffe6b4, emissiveMap: bannerTexture, emissiveIntensity: 0.32,
+  });
+  box(kiosk, 2.32, 0.43, 0.065, 0, 2.13, 0.85, bannerMaterial);
+  const shopLamps = [-0.88, 0.88].map(x => {
+    const light = new T.PointLight(0xffd69a, 2.8, 5, 1.15);
+    light.position.set(x, 2.21, 0.71);
+    kiosk.add(light);
+    return light;
+  });
 
   const mast = new T.Group();
   mast.position.set(14.5, 0, -4.5);
@@ -260,8 +315,13 @@ function makeWorld(container, seed) {
     scenery.push(object);
   });
   scene.updateMatrixWorld(true);
+  const shopLampPositions = shopLamps.map(light => light.getWorldPosition(new T.Vector3()));
+  const shopBulb = new T.MeshBasicMaterial({ color: 0xffdf9a });
+  for (const light of shopLamps) {
+    box(kiosk, 0.28, 0.085, 0.23, light.position.x, 2.27, light.position.z, shopBulb);
+  }
 
-  const terrainMeshes = makeTerrainMeshes(scene);
+  const terrainMeshes = makeTerrainMeshes(scene,applySkyExposure);
   let terrain;
   let shadowDirty = true;
   let lastShadow = -Infinity;
@@ -274,7 +334,7 @@ function makeWorld(container, seed) {
     sky.material.uniforms.ambient.value = daylight.ambient;
     scene.fog.color.copy(nightFog).lerp(dayFog, daylight.ambient);
     sunLight.intensity = 2.45 * daylight.direct;
-    hemisphere.intensity = 0.10 * daylight.ambient;
+    hemisphere.intensity = 0.62 * daylight.ambient;
     amber.emissiveIntensity = daylight.ambient;
 
     if (daylight.direct > 0 && (lastShadow === -Infinity || previous.direct === 0 ||
@@ -293,6 +353,7 @@ function makeWorld(container, seed) {
   function updateGround(nextTerrain, area) {
     terrain = nextTerrain;
     terrainMeshes.update(terrain, area);
+    if (!area || area.yMax > -diffuseField.spacing * diffuseField.layers) skyFieldDirty = true;
     if (!area) shadowDirty = true;
   }
 
@@ -517,6 +578,8 @@ function makeWorld(container, seed) {
 
   function isLit(point) {
     if (fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2)) return true;
+    if (shopLampPositions.some(position => position.distanceToSquared(point) < 3.5 ** 2)) return true;
+    if (daylight.ambient * diffuseField.exposureAt(point) >= 0.10) return true;
     if (daylight.direct <= 0.015 || !Daylight.visibility(terrain, point, sunDirection)) return false;
     shadowProbe.set(shadowOrigin.copy(point).addScaledVector(sunDirection, 0.055), sunDirection);
     shadowHits.length = 0;
@@ -602,6 +665,12 @@ function makeWorld(container, seed) {
     if (built) shadowDirty = true;
     animatePlayers(frame.dt);
     const now = performance.now();
+    if (daylight.ambient > 0 && skyFieldDirty && now-lastSkyField >= 150) {
+      diffuseField.rebuild(terrain);
+      skyTexture.needsUpdate = true;
+      skyFieldDirty = false;
+      lastSkyField = now;
+    }
     if (daylight.direct > 0 && shadowDirty && (built || now-lastShadow >= 145)) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
