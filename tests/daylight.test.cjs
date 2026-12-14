@@ -47,11 +47,31 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   assert.ok(noon.direction.y > morning.direction.y && noon.direction.y < 1)
   assert.equal(noon.minuteOfDay, 12 * 60)
   assert.equal(noon.direct, 1)
+  assert.equal(noon.moon, 0)
   assert.equal(night.direct, 0)
   assert.equal(night.ambient, 0)
   const clearTerrain = { density: () => -1 }
   assert.equal(Daylight.visibility(clearTerrain, {x: 0, y: 1, z: 0}, night.direction), false)
   assert.deepEqual(Daylight.atTime(9 * minute), morning)
+})
+
+test('moonlight moves across the night sky and is blocked by rock', () => {
+  const minute = 60_000
+  const rise = Daylight.atTime(6.25 * minute)
+  const midnight = Daylight.atTime(7 * minute)
+  const set = Daylight.atTime(7.75 * minute)
+  assert.ok(rise.moonDirection.x > 0.8 && set.moonDirection.x < -0.8)
+  assert.ok(midnight.moonDirection.y > rise.moonDirection.y)
+  assert.ok(midnight.moon > 0)
+  assert.equal(midnight.direct, 0)
+  const shaft = Soil.create(5, [])
+  const direction = midnight.moonDirection
+  for (let distance = .1; distance < 6; distance += .6) {
+    shaft.cut({x:-direction.x*distance,y:-direction.y*distance,z:-direction.z*distance,radius:.72})
+  }
+  const point = {x:-direction.x*5,y:-direction.y*5,z:-direction.z*5}
+  assert.equal(Daylight.visibility(shaft,point,direction),true)
+  assert.equal(Daylight.visibility(Soil.create(5, []),point,direction),false)
 })
 
 test('ordinary mineral deposit probability is 20 percent higher than the previous release at every depth', () => {

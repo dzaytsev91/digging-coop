@@ -5,6 +5,7 @@ const Daylight = (() => {
   const nightDuration = 2 * 60_000;
   const cycleDuration = dayDuration + nightDuration;
   const maxElevation = 80 * Math.PI / 180;
+  const moonElevation = 57 * Math.PI / 180;
   const maxTraceDistance = 128;
 
   function fade(low, high, value) {
@@ -19,10 +20,13 @@ const Daylight = (() => {
     const angle = halfTurns * Math.PI;
     const arc = Math.sin(angle);
     const direction = {x: Math.cos(angle), y: arc * Math.sin(maxElevation), z: -arc * Math.cos(maxElevation)};
+    const moonDirection = {x: -direction.x, y: -arc * Math.sin(moonElevation), z: -arc * Math.cos(moonElevation)};
     return {
       direction,
       direct: fade(0.01, 0.48, direction.y),
       ambient: fade(-0.12, 0.35, direction.y),
+      moonDirection,
+      moon: fade(0, 0.42, moonDirection.y),
       minuteOfDay: Math.floor((6 + 12 * halfTurns) * 60) % 1440,
     };
   }

@@ -30,10 +30,17 @@ function makeWorld(container, seed) {
   resize();
 
   let daylight = Daylight.atTime(Date.now());
-  const sunDirection = new T.Vector3().copy(daylight.direction);
-  const skyDirection = sunDirection.clone();
+  const skyDirection = new T.Vector3().copy(daylight.direction);
+  const moonDirection = new T.Vector3().copy(daylight.moonDirection);
+  const lightDirection = skyDirection.clone();
   const dayFog = new T.Color(0xb59076);
-  const nightFog = new T.Color(0x020306);
+  const nightFog = new T.Color(0x0b1628);
+  const sunlightColor = new T.Color(0xffe1b5);
+  const moonlightColor = new T.Color(0xabc6ff);
+  const daylightSky = new T.Color(0xffe6c6);
+  const moonlightSky = new T.Color(0x8ca9d8);
+  const daylightGround = new T.Color(0x7d625e);
+  const moonlightGround = new T.Color(0x394659);
   const sky = new T.Mesh(
     new T.SphereGeometry(130, 32, 16),
     new T.ShaderMaterial({
@@ -41,8 +48,10 @@ function makeWorld(container, seed) {
       depthWrite: false,
       uniforms: {
         sun: { value: skyDirection },
+        moon: { value: moonDirection },
         direct: { value: daylight.direct },
         ambient: { value: daylight.ambient },
+        moonlight: { value: daylight.moon },
       },
       vertexShader: `
         varying vec3 direction;
@@ -53,17 +62,23 @@ function makeWorld(container, seed) {
       fragmentShader: `
         varying vec3 direction;
         uniform vec3 sun;
+        uniform vec3 moon;
         uniform float direct;
         uniform float ambient;
+        uniform float moonlight;
         void main() {
           vec3 ray = normalize(direction);
           float t = smoothstep(-.105, .69, ray.y);
           vec3 base = mix(vec3(.88,.52,.28), vec3(.16,.36,.41), t);
           float sunDot = max(0., dot(ray, sun));
+          float moonDot = max(0., dot(ray, moon));
           float clouds = sin(ray.x*35. + sin(ray.z*18.)*2.) * sin(ray.z*27.+ray.y*36.);
           base += smoothstep(.49,.92,clouds) * smoothstep(.14,.28,ray.y) *
             (1.-smoothstep(.3,.55,ray.y)) * vec3(.10,.066,.044);
-          base = mix(vec3(.00015,.00024,.0005), base, ambient);
+          vec3 night = vec3(.0018,.004,.012) + moonlight * (
+            pow(moonDot, 28.) * vec3(.014,.025,.048) +
+            smoothstep(.99965,.99979,moonDot) * vec3(.60,.71,.88));
+          base = mix(night, base, ambient);
           base += direct * (pow(sunDot, 100.) * vec3(.34,.20,.085) +
             pow(sunDot, 900.) * vec3(.38,.24,.085) +
             smoothstep(.99965,.99987,sunDot) * vec3(3.2,2.1,1.08));
@@ -124,14 +139,14 @@ function makeWorld(container, seed) {
     return material;
   }
 
-  const sunLight = new T.DirectionalLight(0xffe1b5, 0);
-  sunLight.target.position.set(0, -55, 0);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.bias = -0.00015;
-  sunLight.shadow.normalBias = 0.045;
-  Object.assign(sunLight.shadow.camera, { left: -30, right: 30, near: 1, far: 182 });
-  scene.add(sunLight, sunLight.target);
+  const skyLight = new T.DirectionalLight(sunlightColor, 0);
+  skyLight.target.position.set(0, -55, 0);
+  skyLight.castShadow = true;
+  skyLight.shadow.mapSize.set(2048, 2048);
+  skyLight.shadow.bias = -0.00015;
+  skyLight.shadow.normalBias = 0.045;
+  Object.assign(skyLight.shadow.camera, { left: -30, right: 30, near: 1, far: 182 });
+  scene.add(skyLight, skyLight.target);
 
   function material(color, props = {}) {
     return applySkyExposure(new T.MeshLambertMaterial({ color, ...props }));
@@ -330,21 +345,28 @@ function makeWorld(container, seed) {
     const previous = daylight;
     daylight = Daylight.atTime(milliseconds);
     skyDirection.copy(daylight.direction);
+    moonDirection.copy(daylight.moonDirection);
     sky.material.uniforms.direct.value = daylight.direct;
     sky.material.uniforms.ambient.value = daylight.ambient;
+    sky.material.uniforms.moonlight.value = daylight.moon;
     scene.fog.color.copy(nightFog).lerp(dayFog, daylight.ambient);
-    sunLight.intensity = 2.45 * daylight.direct;
-    hemisphere.intensity = 0.62 * daylight.ambient;
+    const sunlit = daylight.direct > 0;
+    const sourceDirection = sunlit ? skyDirection : moonDirection;
+    skyLight.intensity = sunlit ? 2.45 * daylight.direct : 0.44 * daylight.moon;
+    skyLight.color.copy(sunlit ? sunlightColor : moonlightColor);
+    hemisphere.intensity = 0.62 * daylight.ambient + 0.14 * daylight.moon;
+    hemisphere.color.copy(moonlightSky).lerp(daylightSky,daylight.ambient);
+    hemisphere.groundColor.copy(moonlightGround).lerp(daylightGround,daylight.ambient);
     amber.emissiveIntensity = daylight.ambient;
 
-    if (daylight.direct > 0 && (lastShadow === -Infinity || previous.direct === 0 ||
-        sunDirection.dot(skyDirection) < Math.cos(Math.PI / 180))) {
-      sunDirection.copy(skyDirection);
-      sunLight.position.copy(sunLight.target.position).addScaledVector(sunDirection, 90);
-      const verticalSpan = 24 * sunDirection.y + 57 * Math.hypot(sunDirection.x, sunDirection.z);
-      sunLight.shadow.camera.top = verticalSpan;
-      sunLight.shadow.camera.bottom = -verticalSpan;
-      sunLight.shadow.camera.updateProjectionMatrix();
+    if (skyLight.intensity > 0 && (lastShadow === -Infinity || (!previous.direct && !previous.moon) ||
+        lightDirection.dot(sourceDirection) < Math.cos(Math.PI / 180))) {
+      lightDirection.copy(sourceDirection);
+      skyLight.position.copy(skyLight.target.position).addScaledVector(lightDirection, 90);
+      const verticalSpan = 24 * lightDirection.y + 57 * Math.hypot(lightDirection.x, lightDirection.z);
+      skyLight.shadow.camera.top = verticalSpan;
+      skyLight.shadow.camera.bottom = -verticalSpan;
+      skyLight.shadow.camera.updateProjectionMatrix();
       shadowDirty = true;
     }
     return daylight.minuteOfDay;
@@ -579,9 +601,9 @@ function makeWorld(container, seed) {
   function isLit(point) {
     if (fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2)) return true;
     if (shopLampPositions.some(position => position.distanceToSquared(point) < 3.5 ** 2)) return true;
-    if (daylight.ambient * diffuseField.exposureAt(point) >= 0.10) return true;
-    if (daylight.direct <= 0.015 || !Daylight.visibility(terrain, point, sunDirection)) return false;
-    shadowProbe.set(shadowOrigin.copy(point).addScaledVector(sunDirection, 0.055), sunDirection);
+    if (hemisphere.intensity * diffuseField.exposureAt(point) >= 0.062) return true;
+    if (skyLight.intensity <= 0.03 || !Daylight.visibility(terrain, point, lightDirection)) return false;
+    shadowProbe.set(shadowOrigin.copy(point).addScaledVector(lightDirection, 0.055), lightDirection);
     shadowHits.length = 0;
     shadowProbe.intersectObjects(scenery, false, shadowHits);
     return shadowHits.length === 0;
@@ -709,13 +731,13 @@ function makeWorld(container, seed) {
     if (built) shadowDirty = true;
     animatePlayers(frame.dt);
     const now = performance.now();
-    if (daylight.ambient > 0 && skyFieldDirty && now-lastSkyField >= 150) {
+    if (hemisphere.intensity > 0 && skyFieldDirty && now-lastSkyField >= 150) {
       diffuseField.rebuild(terrain);
       skyTexture.needsUpdate = true;
       skyFieldDirty = false;
       lastSkyField = now;
     }
-    if (daylight.direct > 0 && shadowDirty && (built || now-lastShadow >= 145)) {
+    if (skyLight.intensity > 0 && shadowDirty && (built || now-lastShadow >= 145)) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
       lastShadow = now;
