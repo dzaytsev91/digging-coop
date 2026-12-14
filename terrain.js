@@ -118,7 +118,7 @@ const Soil = (() => {
 
   function depositChance(depth) {
     const base = depth === 0 ? 0.13 : depth < 30 ? 0.28 : 0.22;
-    return base * 1.9771375;
+    return base * 2.372565;
   }
 
   function create(seed, capsules) {

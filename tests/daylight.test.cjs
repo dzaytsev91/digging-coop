@@ -54,8 +54,8 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   assert.deepEqual(Daylight.atTime(9 * minute), morning)
 })
 
-test('ordinary mineral deposit probability is 30 percent higher than the previous release at every depth', () => {
+test('ordinary mineral deposit probability is 20 percent higher than the previous release at every depth', () => {
   for (const [depth, base] of [[0, 0.13], [1, 0.28], [29, 0.28], [30, 0.22], [100, 0.22]]) {
-    assert.ok(Math.abs(Soil.depositChance(depth) - base * 1.15 ** 3 * 1.3) < 1e-10)
+    assert.ok(Math.abs(Soil.depositChance(depth) - base * 1.15 ** 3 * 1.3 * 1.2) < 1e-10)
   }
 })
