@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const game = require('../logic.js')
 
-test('each requested depth band contains only its allowed mix of minerals', () => {
+test('ordinary minerals dominate their usual depth bands, with occasional deeper ores', () => {
   const { terrain } = game.createGame(17)
   const expected = [
     [0, 10, ['stone']],
@@ -20,10 +20,33 @@ test('each requested depth band contains only its allowed mix of minerals', () =
     for (let depth = minimum; depth < maximum; depth++) {
       const deposits = terrain.nearby({ xMin: -11, xMax: 11, yMin: -depth - 0.99, yMax: -depth, zMin: -11, zMax: 11 })
         .filter(deposit => deposit.mineral !== undefined)
-      const actual = [...new Set(deposits.map(deposit => game.minerals[deposit.mineral]?.key))].sort()
-      assert.deepEqual(actual, [...keys].sort(), 'Incorrect minerals at ' + depth + ' m')
+      const actual = deposits.map(deposit => game.minerals[deposit.mineral].key)
+      assert.ok(keys.every(key => actual.includes(key)), 'Missing ordinary minerals at ' + depth + ' m')
+      assert.ok(actual.filter(key => keys.includes(key)).length > actual.length * .90)
+      assert.ok(actual.every(key => keys.includes(key) || expected.some(([start,,deeper]) =>
+        start > depth && deeper.includes(key))))
     }
   }
+})
+
+test('shallow coal and gold are rare, while coal dominates the 10–20 m layer', () => {
+  const counts = [[0,0,0],[0,0,0]]
+  for (const seed of [5,17,42,271,841,1024,2091,7713]) {
+    const {terrain} = game.createGame(seed)
+    for (let band = 0; band < counts.length; band++) {
+      const deposits = terrain.nearby({xMin:-11,xMax:12,yMin:-10*(band+1)+.01,yMax:-10*band,zMin:-11,zMax:12})
+      for (const deposit of deposits) {
+        if (deposit.mineral === undefined) continue
+        counts[band][0]++
+        if (deposit.mineral === 1) counts[band][1]++
+        if (deposit.mineral === 5) counts[band][2]++
+      }
+    }
+  }
+  const [[surfaceTotal,surfaceCoal,surfaceGold],[coalLayerTotal,coalLayerCoal]] = counts
+  assert.ok(Math.abs(surfaceCoal/surfaceTotal-.02)<.005)
+  assert.ok(surfaceGold > 0 && surfaceGold/surfaceTotal < .002)
+  assert.ok(Math.abs(coalLayerCoal/coalLayerTotal-.80)<.025)
 })
 
 test('the first shovel strike takes one second and each paid upgrade reduces it', () => {

@@ -12,6 +12,22 @@ function makeFieldEffects(context) {
 
   const shovels = FieldSamples.dig.map(fromRecording);
   const stone = fromRecording(FieldSamples.pick);
+  const drawer = context.createBuffer(1,Math.round(context.sampleRate * 0.18),context.sampleRate);
+  const drawerSamples = drawer.getChannelData(0);
+  let drawerSeed = 91231;
+  for (let i = 0; i < drawerSamples.length; i++) {
+    const time = i / context.sampleRate;
+    drawerSeed = (Math.imul(drawerSeed,1664525) + 1013904223) >>> 0;
+    const noise = drawerSeed / 2147483648 - 1;
+    const slide = time < 0.055 ? noise * 0.07 * Math.sin(Math.PI * time / 0.055) : 0;
+    const hit = time - 0.055;
+    const thud = hit < 0 ? 0 : (0.25 * Math.sin(hit * Math.PI * 2 * 155) +
+      0.13 * Math.sin(hit * Math.PI * 2 * 287) + 0.16 * noise) * Math.exp(-hit * 95);
+    const click = time - 0.084;
+    const latch = click < 0 ? 0 : (0.17 * Math.sin(click * Math.PI * 2 * 1090) +
+      0.09 * Math.sin(click * Math.PI * 2 * 1830)) * Math.exp(-click * 120);
+    drawerSamples[i] = slide + thud + latch;
+  }
 
   function play(buffer, gainValue, pitch = 1) {
     const source = context.createBufferSource();
@@ -101,6 +117,7 @@ function makeFieldEffects(context) {
   return {
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
+    cashDrawer: () => play(drawer,0.65),
     thrust, detectorPing,
   };
 }

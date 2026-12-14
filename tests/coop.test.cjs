@@ -124,11 +124,50 @@ test('silent clients disappear from the roster and can resume again with their t
   }
 })
 
+test('reconnection replays buffered strikes in order and never charges twice', async () => {
+  const server = createCoopServer()
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const origin = 'http://127.0.0.1:'+server.address().port
+  const url = origin.replace('http:','ws:')+'/ws'
+  const first = connect(url,origin)
+  let resumed
+  try {
+    await first.open
+    first.send({type:'create'})
+    const {id} = await first.next('created')
+    first.send({type:'join',room:id})
+    const {token} = await first.next('joined')
+    first.socket.terminate()
+    resumed = connect(url,origin)
+    await resumed.open
+    resumed.send({type:'join',room:id,token})
+    await resumed.next('joined')
+    const position = {x:.5,y:.14,z:2,yaw:0,pitch:-1}
+    const firstDig = {type:'dig',digId:'a'.repeat(32),age:1100,pose:position}
+    const secondDig = {type:'dig',digId:'b'.repeat(32),age:100,pose:{...position,x:1.75}}
+    resumed.send({type:'syncDigs',actions:[secondDig,firstDig]})
+    const replay = await resumed.next('synced')
+    assert.equal(replay.rejected,0)
+    assert.equal(replay.player.charge,46)
+    assert.equal(replay.snapshot.cuts.length,2)
+    assert.ok(replay.snapshot.cuts[0].x < replay.snapshot.cuts[1].x)
+    resumed.send({type:'syncDigs',actions:[firstDig,secondDig]})
+    const repeated = await resumed.next('synced')
+    assert.equal(repeated.player.charge,46)
+    assert.equal(repeated.snapshot.cuts.length,2)
+  } finally {
+    first.socket.terminate()
+    resumed?.socket.terminate()
+    await server.shutdown()
+  }
+})
+
 test('SQLite imports older rooms and keeps excavation and private history after a restart', async () => {
   const directory = await mkdtemp(join(tmpdir(),'depth-history-'))
   const dataFile = join(directory,'rooms.json')
   const id = 'a'.repeat(20)
   await writeFile(dataFile,JSON.stringify([[id,{shared:{version:7,seed:42}}]]))
+  const savedDig = {type:'dig',digId:'c'.repeat(32),pose:{x:0.5,y:0.14,z:2,yaw:0,pitch:-1.02}}
   let server, client, token, playerId
   const start = async () => {
     server = createCoopServer({dataFile})
@@ -145,7 +184,7 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     const joined = await client.next('joined')
     token = joined.token
     playerId = joined.player.id
-    client.send({type:'action',id:1,action:{type:'dig',pose:{x:0.5,y:0.14,z:2,yaw:0,pitch:-1.02}}})
+    client.send({type:'action',id:1,action:savedDig})
     assert.equal((await client.next('result')).result.status,'dug')
     await server.shutdown()
     server = undefined
@@ -160,6 +199,11 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     assert.equal(restored.player.name,'Крот')
     assert.equal(restored.player.charge,47)
     assert.equal(restored.snapshot.cuts.length,1)
+    client.send({type:'syncDigs',actions:[{...savedDig,age:0}]})
+    const retried = await client.next('synced')
+    assert.equal(retried.rejected,0)
+    assert.equal(retried.player.charge,47)
+    assert.equal(retried.snapshot.cuts.length,1)
   } finally {
     if (server) await server.shutdown()
     await rm(directory,{recursive:true,force:true})

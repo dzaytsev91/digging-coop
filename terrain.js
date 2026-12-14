@@ -44,6 +44,22 @@ const Soil = (() => {
     { depth: 108, ores: [7, 10, 11, 12] },
   ];
 
+  // Chances per mineral deposit, in hundredths of a percent, above its usual layer.
+  const earlyMinerals = [
+    [1,200], [2,45], [3,20], [4,10], [5,8], [6,4], [7,2],
+    [8,2], [9,1], [10,1], [11,1], [12,1],
+  ].map(([mineral,weight]) => ({
+    mineral, chance: weight / 10_000, usualDepth: bands.find(band => band.ores.includes(mineral)).depth,
+  }));
+
+  function earlyMineralAt(roll, candidates) {
+    for (const {mineral,chance} of candidates) {
+      if (roll < chance) return mineral;
+      roll -= chance;
+    }
+    return undefined;
+  }
+
   function bandAtDepth(depth) {
     return bands.findLast(band => depth >= band.depth) ?? bands[0];
   }
@@ -139,6 +155,9 @@ const Soil = (() => {
     for (let depth = 0; depth < layers - 1; depth++) {
       const { ores } = bandAtDepth(depth);
       const chance = depositChance(depth);
+      const early = earlyMinerals.filter(ore => depth < ore.usualDepth);
+      const coalLayer = depth >= 10 && depth < 20;
+      const coalShare = 0.80 / (1 - early.reduce((sum, ore) => sum + ore.chance, 0));
       for (let z = -11; z < 12; z++) {
         for (let x = -11; x < 12; x++) {
           const roll = noise(x, depth, z, seed);
@@ -148,7 +167,9 @@ const Soil = (() => {
           const mix = noise(x, depth, z, seed ^ 0x7f4a7c13);
           const index = guideVein ? x + 1 :
             mix < 0.49 ? ores.length - 1 : Math.floor((mix - 0.49) / 0.51 * ores.length);
-          addDeposit(x, depth, z, { mineral: ores[index] });
+          const rare = earlyMineralAt(noise(x, depth, z, seed ^ 0x2be2a5c9), early);
+          const ordinary = coalLayer ? (mix < coalShare ? 1 : 0) : ores[index];
+          addDeposit(x, depth, z, { mineral: rare ?? ordinary });
         }
       }
     }

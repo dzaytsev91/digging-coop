@@ -12,8 +12,10 @@ const Coop = (() => {
   const ready = socket => socket?.readyState === WebSocket.OPEN;
   const send = (socket, message) => socket.send(JSON.stringify(message));
   const pending = new Map();
+  const unsyncedDigs = new Map();
   const tokenPrefix = 'depth-signal-room:';
   let active, token, lastPose, ping;
+  let abortConnection;
   let online = false;
   let counter = 0;
   let lastPoseAt = -Infinity;
@@ -37,12 +39,35 @@ const Coop = (() => {
       active = socket;
       let handshake = setTimeout(() => socket.close(),10000);
       let pingTimer;
+      let syncing = [];
+      let rejectedDigs = 0;
+
+      function finishJoin(message) {
+        clearTimeout(handshake);
+        if (unsyncedDigs.size) {
+          syncing = [...unsyncedDigs.keys()];
+          const now = performance.now();
+          const actions = [...unsyncedDigs.values()].map(({action,at}) => ({...action,age:now-at}));
+          send(socket,{type:'syncDigs',actions});
+          handshake = setTimeout(abortConnection,5000);
+          return;
+        }
+        online = true;
+        backoff = 350;
+        smoothed = undefined;
+        lastPose = undefined;
+        lastPoseAt = -Infinity;
+        onSnapshot(message.snapshot,message.player,rejectedDigs);
+        onConnection(true);
+        measure();
+        pingTimer = setInterval(measure,1800);
+      }
 
       function measure() {
         if (!online || !ready(socket)) return;
         const now = performance.now();
         if (ping) {
-          if (now - ping.at > 7000) socket.close();
+          if (now - ping.at > 4000) abortConnection();
           return;
         }
         ping = {id:++counter,at:now};
@@ -59,24 +84,22 @@ const Coop = (() => {
             for (const storageName of ['sessionStorage','localStorage']) {
               try { window[storageName].setItem(tokenKey,token); } catch {}
             }
-            clearTimeout(handshake);
-            online = true;
-            backoff = 350;
-            smoothed = undefined;
-            lastPose = undefined;
-            lastPoseAt = -Infinity;
-            onSnapshot(message.snapshot,message.player);
-            onConnection(true);
-            measure();
-            pingTimer = setInterval(measure,1800);
+            finishJoin(message);
             break;
-          case 'change': onChange(message.change); break;
-          case 'players': onPlayers(message.players); break;
+          case 'synced':
+            for (const id of syncing) unsyncedDigs.delete(id);
+            syncing = [];
+            rejectedDigs += message.rejected;
+            finishJoin(message);
+            break;
+          case 'change': if (online) onChange(message.change); break;
+          case 'players': if (online) onPlayers(message.players); break;
           case 'result': {
             const request = pending.get(message.id);
             if (!request) break;
             clearTimeout(request.timer);
             pending.delete(message.id);
+            if (request.digId) unsyncedDigs.delete(request.digId);
             request.resolve(message);
             break;
           }
@@ -97,16 +120,17 @@ const Coop = (() => {
             break;
         }
       });
-      socket.addEventListener('close', event => {
+      function disconnected(event) {
         clearTimeout(handshake);
         clearInterval(pingTimer);
         if (active !== socket) return;
+        active = undefined;
         online = false;
         ping = undefined;
-        onPing(null);
         for (const [id, request] of pending) {
           clearTimeout(request.timer);
-          request.reject(new Error('Связь с комнатой потеряна'));
+          if (request.digId) request.resolve({result:{status:'queued'}});
+          else request.reject(new Error('Связь с комнатой потеряна'));
           pending.delete(id);
         }
         if (event.code === 4000) {
@@ -117,7 +141,12 @@ const Coop = (() => {
           setTimeout(start,backoff);
           backoff = Math.min(5000,backoff*2);
         }
-      });
+      }
+      abortConnection = () => {
+        disconnected({code:1006});
+        socket.close();
+      };
+      socket.addEventListener('close',disconnected);
     }
     start();
   }
@@ -168,17 +197,31 @@ const Coop = (() => {
     return (await request({type:'history',sessions:[...sessions.values()]},'history')).rooms;
   }
 
+  function queueDig(data) {
+    if (unsyncedDigs.size >= 20) return null;
+    const digId = Array.from(crypto.getRandomValues(new Uint32Array(4)),
+      value => value.toString(16).padStart(8,'0')).join('');
+    const action = {...data,digId};
+    unsyncedDigs.set(digId,{action,at:performance.now()});
+    return action;
+  }
+
   function action(data) {
+    if (online && !ready(active) && data.type === 'dig') {
+      const queued = queueDig(data);
+      abortConnection?.();
+      if (queued) return Promise.resolve({result:{status:'queued'}});
+    }
     if (!online || !ready(active)) return Promise.reject(new Error('Связь с комнатой потеряна'));
+    const action = data.type === 'dig' ? queueDig(data) : data;
+    if (!action) return Promise.reject(new Error('Ждём подтверждения раскопок'));
     return new Promise((resolve,reject) => {
       const id = ++counter;
       const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error('Сервер не подтвердил действие. Состояние обновится при переподключении'));
-        active?.close();
-      },6500);
-      pending.set(id,{resolve,reject,timer});
-      send(active,{type:'action',id,action:data});
+        abortConnection?.();
+      },action.digId ? 2000 : 6500);
+      pending.set(id,{resolve,reject,timer,digId:action.digId});
+      send(active,{type:'action',id,action});
     });
   }
 
@@ -194,5 +237,5 @@ const Coop = (() => {
     send(active,{type:'pose',pose:position});
   }
 
-  return { room, enabled, connect, create, history, action, pose };
+  return { room, enabled, connect, create, history, action, queueDig, pose };
 })();

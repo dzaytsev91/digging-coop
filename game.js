@@ -51,6 +51,10 @@
   let rosterText = '';
   let coopOnline = false;
   let enteringRoom = false;
+  let graceUntil = 0;
+  let graceTimer;
+  let hasPredictedDigs = false;
+  let reconnectAnchor;
   let revision = -1;
   let digPending = false;
 
@@ -113,7 +117,35 @@
     ui['coop-ping'].dataset.quality = ping > 180 ? 'slow' : '';
   }
 
-  function roomSnapshot(snapshot, account) {
+  function sameCut(a,b) {
+    return b && !!a.legacy === !!b.legacy &&
+      ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
+  }
+
+  function mergeRoomTerrain(snapshot) {
+    const terrain = state.terrain;
+    const collected = new Set(snapshot.collected);
+    if (revision < 0 || state.seed !== snapshot.seed ||
+        !terrain.cuts.every((cut,index) => sameCut(cut,snapshot.cuts[index])) ||
+        [...terrain.collected].some(id => !collected.has(id))) return false;
+    for (const cut of snapshot.cuts.slice(terrain.cuts.length)) {
+      world.updateGround(terrain,terrain.cut(cut));
+    }
+    for (const id of collected) {
+      if (terrain.collected.has(id)) continue;
+      terrain.collect(id);
+      world.collectDeposit({id});
+    }
+    state.found = snapshot.found;
+    state.won = snapshot.won;
+    if (JSON.stringify(state.placedLamps) !== JSON.stringify(snapshot.lamps)) {
+      state.placedLamps = snapshot.lamps;
+      world.setLamps(state.placedLamps);
+    }
+    return true;
+  }
+
+  function roomSnapshot(snapshot, account, rejectedDigs) {
     coopName = account.name;
     if (!coopPlayer) {
       coopPlayer = account.id;
@@ -124,14 +156,24 @@
       pitch = position.pitch ?? -0.385;
       state.fuel = account.fuel;
     }
-    if (revision !== snapshot.revision) {
-      const localFuel = state.fuel;
-      state = rules.restore({version:7,...account,seed:snapshot.seed, cuts:snapshot.cuts,
-        collected:snapshot.collected, placedLamps:snapshot.lamps, found:snapshot.found, won:snapshot.won});
-      state.fuel = localFuel;
+    if (revision !== snapshot.revision || hasPredictedDigs) {
+      const hadPrediction = hasPredictedDigs;
+      hasPredictedDigs = false;
+      if (!mergeRoomTerrain(snapshot)) {
+        const localFuel = state.fuel;
+        state = rules.restore({version:7,...account,seed:snapshot.seed, cuts:snapshot.cuts,
+          collected:snapshot.collected, placedLamps:snapshot.lamps, found:snapshot.found, won:snapshot.won});
+        state.fuel = localFuel;
+        world.updateGround(state.terrain);
+        world.setLamps(state.placedLamps);
+      }
       revision = snapshot.revision;
-      world.updateGround(state.terrain);
-      world.setLamps(state.placedLamps);
+      if (hadPrediction && reconnectAnchor && collides(player.x,player.y,player.z) &&
+          !collides(reconnectAnchor.x,reconnectAnchor.y,reconnectAnchor.z)) {
+        Object.assign(player,reconnectAnchor);
+        Object.assign(lastClear,player);
+      }
+      if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
     accountFromRoom(account);
     roomPlayers(snapshot.players);
@@ -155,19 +197,45 @@
   }
 
   function roomConnection(online, reason) {
+    const wasOnline = coopOnline;
     coopOnline = online;
-    if (!online) roomPlayers([]);
+    if (!online && wasOnline && !reason) {
+      reconnectAnchor = {...player};
+      graceUntil = performance.now() + 5000;
+      clearTimeout(graceTimer);
+      graceTimer = setTimeout(() => {
+        graceUntil = 0;
+        if (coopOnline) return;
+        roomPlayers([]);
+        roomPing(null);
+        ui.resume.disabled = true;
+        if (screen === 'play') notify('Связь прервалась · ждём переподключения');
+      },5000);
+    }
+    if (online || reason) {
+      clearTimeout(graceTimer);
+      graceUntil = 0;
+      if (online) reconnectAnchor = null;
+      else {
+        roomPlayers([]);
+        roomPing(null);
+        if (screen === 'play') notify(reason);
+      }
+    }
     if (reason) enteringRoom = false;
     ui.play.disabled = !online && enteringRoom;
     ui.nickname.disabled = enteringRoom || online;
-    ui.resume.disabled = !online;
+    ui.resume.disabled = !online && !canDig();
     ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
       (reason ?? 'Восстанавливаем связь с комнатой…');
-    if (!online && screen === 'play') notify('Связь прервалась · ждём переподключения');
     if (online && enteringRoom) {
       enteringRoom = false;
       begin();
     }
+  }
+
+  function canDig() {
+    return !Coop.room || coopOnline || performance.now() < graceUntil;
   }
 
   function enterRoom() {
@@ -189,7 +257,7 @@
   async function roomAction(type, extra = {}) {
     try {
       const {result, player:account} = await Coop.action({type,...extra,pose:positionForRoom()});
-      accountFromRoom(account);
+      if (account) accountFromRoom(account);
       return result;
     } catch (error) {
       notify(error.message);
@@ -198,11 +266,24 @@
   }
 
   async function purchase(type, local, extra) {
-    if (!Coop.room) return local();
+    const credits = state.credits;
+    const debt = state.debt;
+    if (!Coop.room) {
+      const ok = local();
+      if (ok) playPurchaseSound(credits,debt);
+      return ok;
+    }
     const result = await roomAction(type,extra);
     if (result?.status === 'ok' && extra?.item === 'jetpack') state.fuel = rules.jetpackStats(state).seconds;
     if (result?.status === 'shop') notify('Подойди к стойке «Снабжение»');
+    if (result?.status === 'ok') playPurchaseSound(credits,debt);
     return result?.status === 'ok';
+  }
+
+  function playPurchaseSound(credits,debt) {
+    if ((state.credits < credits || state.debt > debt) && !muted && audio?.state === 'running') {
+      fieldEffects?.cashDrawer();
+    }
   }
 
   function notify(message) {
@@ -258,7 +339,7 @@
   }
 
   function begin() {
-    if (Coop.room && !coopOnline) return;
+    if (!canDig()) return;
     initAudio();
     show('play');
     orient();
@@ -390,7 +471,6 @@
         save();
         drawShop();
         ui['close-shop'].focus({ preventScroll: true });
-        sound(462, 0.22);
       });
       text.append(name, info);
       row.append(text, button);
@@ -605,10 +685,11 @@
   }
 
   async function dig(target) {
-    if (!target || digPending) return;
+    if (!target || digPending || !canDig()) return;
     let result;
-    const soundLocally = Coop.room && !target.deposit && target.kind !== 2 && state.charge > 0;
-    if (Coop.room) {
+    const predicting = Coop.room && !coopOnline;
+    const soundLocally = Coop.room && !predicting && !target.deposit && target.kind !== 2 && state.charge > 0;
+    if (Coop.room && !predicting) {
       digPending = true;
       if (soundLocally) {
         if (!muted && audio?.state === 'running') fieldEffects?.dig();
@@ -616,7 +697,13 @@
       result = await roomAction('dig',{depositId:target.deposit?.id});
       digPending = false;
       if (!result) return;
-    } else result = rules.excavate(state, target);
+    } else {
+      result = rules.excavate(state, target);
+      if (predicting && ['dug','ore','treasure','capsule'].includes(result.status)) {
+        Coop.queueDig({type:'dig',depositId:target.deposit?.id,pose:positionForRoom()});
+        hasPredictedDigs = true;
+      }
+    }
     const messages = { solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
     if (messages[result.status]) {
@@ -624,7 +711,7 @@
       return;
     }
     if (!['dug','ore','treasure','capsule'].includes(result.status)) return;
-    if (!Coop.room) {
+    if (!Coop.room || predicting) {
       if (result.area) world.updateGround(state.terrain, result.area);
       if (target.deposit) world.collectDeposit(target.deposit);
     }
@@ -695,7 +782,7 @@
       kick = 1;
       dig(target);
     }
-    if (!swing && (digging || digRequested) && target && (!Coop.room || coopOnline)) {
+    if (!swing && (digging || digRequested) && target && canDig()) {
       digRequested = false;
       swing = { start: now, ends: now + rules.shovelTime(state) * 1000 };
     }
@@ -769,14 +856,14 @@
       ui[id].disabled = true;
       if (await purchase(type,local)) {
         save();
-        sound(tone,0.2);
+        if (tone) sound(tone,0.2);
       }
       drawShop();
     });
   }
 
-  bindShopButton('recharge','recharge',() => rules.recharge(state,true),395);
-  bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state),454);
+  bindShopButton('recharge','recharge',() => rules.recharge(state,true));
+  bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state));
   bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0,440);
   bindShopButton('sell','sell',() => rules.exchange(state)>0,440);
 

@@ -60,7 +60,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       updatedAt:saved.updatedAt ?? Date.now()};
     for (const [token,entry] of saved.members ?? []) {
       room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
-        pose:entry.pose,seen:0,lastDig:0});
+        pose:entry.pose,lastDig:entry.lastDig ?? 0,digReceipts:new Map(entry.digReceipts ?? [])});
     }
     return room;
   }
@@ -105,6 +105,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
           shared:rules.serialize(room.shared),revision:room.revision,updatedAt:room.updatedAt,
           members:[...room.players].map(([token,player]) => [token, {
             id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
+            lastDig:player.lastDig,digReceipts:[...player.digReceipts],
           }]),
         }));
       }
@@ -187,16 +188,15 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     return true;
   }
 
-  function act(room, player, action) {
+  function act(room, player, action, digTime) {
     const state = player.state;
     const shared = room.shared;
     if (action.pose && !updatePose(room,player,action.pose)) return {status:'position'};
     if (action.type === 'dig') {
-      const now = Date.now();
-      if (now - player.lastDig < rules.shovelTime(state)*1000 - 120) return {status:'waiting'};
+      if (digTime - player.lastDig < rules.shovelTime(state)*1000 - 120) return {status:'waiting'};
       const target = aim(shared.terrain,player.pose,rules.shovelReach,action.depositId);
       if (!target) return {status:'empty'};
-      player.lastDig = now;
+      player.lastDig = digTime;
       state.found = shared.found;
       const result = rules.excavate(state,target);
       if (result.area) edit(room,{cut:shared.terrain.cuts.at(-1)});
@@ -237,6 +237,35 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     return {status:changed ? 'ok' : 'unavailable'};
   }
 
+  function applyAction(room, player, action, digTime = Date.now()) {
+    const id = action.type === 'dig' && typeof action.digId === 'string' &&
+      /^[a-f0-9]{32}$/.test(action.digId) ? action.digId : null;
+    if (id && player.digReceipts.has(id)) return player.digReceipts.get(id);
+    const result = act(room,player,action,digTime);
+    if (id) {
+      player.digReceipts.set(id,result);
+      if (player.digReceipts.size > 24) player.digReceipts.delete(player.digReceipts.keys().next().value);
+      persist(room);
+    }
+    return result;
+  }
+
+  function syncDigs(room, player, actions) {
+    const valid = actions.slice(0,20).filter(action => action?.type === 'dig' &&
+      typeof action.digId === 'string' && /^[a-f0-9]{32}$/.test(action.digId) &&
+      Number.isFinite(action.age) && action.age >= 0);
+    valid.sort((a,b) => b.age - a.age);
+    const youngest = valid.at(-1)?.age ?? 0;
+    const anchor = Date.now() - Math.min(youngest, 5500);
+    let rejected = 0;
+    for (const action of valid) {
+      const gap = action.age - youngest;
+      const result = gap <= 5500 ? applyAction(room,player,action,anchor-gap) : null;
+      if (!['dug','ore','capsule','treasure'].includes(result?.status)) rejected++;
+    }
+    return rejected;
+  }
+
   const staticCache = new Map();
   const server = http.createServer((request,response) => {
     const url = new URL(request.url,'http://localhost');
@@ -253,7 +282,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     }
   });
 
-  const hub = new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:false});
+  const hub = new WebSocketServer({noServer:true,maxPayload:8192,perMessageDeflate:false});
   server.on('upgrade',(request,socket,head) => {
     socket.on('error', () => socket.destroy());
     let permitted = false;
@@ -335,7 +364,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
           if (room.players.size >= 128) return error('Достигнут предел профилей комнаты');
           token = crypto.randomBytes(20).toString('hex');
           player = {id:crypto.randomBytes(5).toString('hex'),name:chooseName(room,null,nickname),
-            state:rules.createGame(room.shared.seed,room.shared.terrain),pose:{...spawn},lastDig:0};
+            state:rules.createGame(room.shared.seed,room.shared.terrain),pose:{...spawn},lastDig:0,digReceipts:new Map()};
           room.players.set(token,player);
           persist(room);
         } else {
@@ -353,8 +382,12 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       }
       if (!player || player.socket !== socket) return error('Войди в комнату');
       if (message.type === 'pose') return updatePose(room,player,message.pose);
+      if (message.type === 'syncDigs' && Array.isArray(message.actions)) {
+        const rejected = syncDigs(room,player,message.actions);
+        return send(socket,{type:'synced',rejected,snapshot:snapshot(room),player:playerState(player)});
+      }
       if (message.type === 'action' && Number.isSafeInteger(message.id) && message.action?.type) {
-        const result = act(room,player,message.action);
+        const result = applyAction(room,player,message.action);
         return send(socket,{type:'result',id:message.id,result,player:playerState(player)});
       }
     });
