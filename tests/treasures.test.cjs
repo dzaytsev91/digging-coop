@@ -1,0 +1,50 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const game = require('../logic.js')
+
+test('rare finds are deterministic, buried, and the detector responds to distance and aim', () => {
+  const state = game.createGame(5)
+  const {terrain} = state
+  assert.ok(terrain.treasures.length >= 5 && terrain.treasures.length <= 14)
+  assert.deepEqual(terrain.treasures, game.createGame(5).terrain.treasures)
+  const find = terrain.treasures[0]
+  assert.equal(terrain.isExposed(find), false)
+  const point = {x:find.x, y:find.y, z:find.z+2}
+  const facing = game.detectTreasure(state,point,{x:0,y:0,z:-1})
+  const away = game.detectTreasure(state,point,{x:0,y:0,z:1})
+  assert.equal(facing.distance,2)
+  assert.equal(away.distance,2)
+  assert.ok(facing.strength > away.strength + 30)
+  assert.equal(game.detectTreasure(state,{x:70,y:20,z:0},{x:0,y:0,z:-1}),null)
+})
+
+test('found treasure survives a reload, pays separately and cannot be sold again', () => {
+  const state = game.createGame(5)
+  const find = state.terrain.treasures[0]
+  assert.equal(game.excavate(state,{deposit:find}).status,'empty')
+  state.terrain.cut({x:find.x,y:find.y+0.26,z:find.z,radius:0.66})
+  assert.equal(game.excavate(state,{deposit:find}).status,'treasure')
+  const restored = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
+  const point = {x:find.x,y:find.y,z:find.z+1}
+  assert.equal(game.detectTreasure(restored,point,{x:0,y:0,z:-1}),null)
+  assert.equal(game.exchange(restored),0)
+  assert.equal(game.exchangeTreasures(restored),game.treasures[find.treasure].value)
+  assert.equal(game.exchangeTreasures(restored),0)
+  assert.equal(restored.credits,game.treasures[find.treasure].value)
+})
+
+test('starter jetpack has limited lift and subsequent levels improve speed and capacity', () => {
+  const state = game.createGame(5)
+  state.credits = 2000
+  state.record = 108
+  assert.ok(game.buy(state,'jetpack'))
+  const basic = game.jetpackStats(state)
+  assert.ok(basic.speed * basic.seconds < 8)
+  for (let level=2;level<=3;level++) {
+    const previous=game.jetpackStats(state)
+    assert.ok(game.buy(state,'jetpack'))
+    assert.ok(game.jetpackStats(state).speed > previous.speed)
+    assert.ok(game.jetpackStats(state).seconds > previous.seconds)
+  }
+  assert.ok(game.jetpackStats(state).speed * game.jetpackStats(state).seconds < 80)
+})

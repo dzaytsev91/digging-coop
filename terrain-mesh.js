@@ -1,0 +1,335 @@
+'use strict';
+
+function makeTerrainMeshes(scene) {
+  const T = THREE;
+  const { edge, layers, chunkSize } = Soil;
+  const grid = 8;
+  const spacing = 1 / grid;
+  const chunks = new Map();
+  const minerals = new Map();
+  const rocks = new T.Group();
+  scene.add(rocks);
+
+  const grit = document.createElement('canvas');
+  grit.width = grit.height = 128;
+  const context = grit.getContext('2d');
+  context.fillStyle = '#d1bfae';
+  context.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 4200; i++) {
+    const n = offset => Soil.noise(i, offset, 0, 1539);
+    const value = n(3) > 0.57 ? 238 : 113 + n(7) * 45;
+    context.fillStyle = 'rgba(' + value + ',' + value + ',' + value + ',' + (0.09 + n(7) * 0.25) + ')';
+    context.beginPath();
+    context.ellipse(n(1) * 128, n(2) * 128, 0.45 + n(4) * 2.8, 0.38 + n(5) * 1.5, n(6) * 6.28, 0, 7);
+    context.fill();
+  }
+  const texture = new T.CanvasTexture(grit);
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const dirtMaterial = new T.MeshLambertMaterial({ vertexColors: true, map: texture, side: T.DoubleSide });
+  dirtMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nsoilPosition = position;\nsoilNormal = normal;');
+    shader.fragmentShader = 'varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `
+        vec3 weights = pow(abs(normalize(soilNormal)), vec3(5.));
+        weights /= weights.x + weights.y + weights.z;
+        vec3 positionMeters = soilPosition * .73;
+        vec4 grit = texture2D(map, positionMeters.yz) * weights.x
+                  + texture2D(map, positionMeters.xz) * weights.y
+                  + texture2D(map, positionMeters.xy) * weights.z;
+        diffuseColor *= grit;
+      `);
+  };
+
+  const cornerOffsets = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+  // A fixed split shares face diagonals across neighboring cells and chunk boundaries.
+  const tetrahedra = [[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
+  const palette = [0xbc8a61, 0xa3684e, 0x855e55, 0x605766, 0x4b4e63].map(hex => new T.Color(hex));
+  const color = new T.Color();
+  function mineralGeometry(spec, index) {
+    const geometry = new T.IcosahedronGeometry(1, 0);
+    const attr = geometry.attributes.position;
+    const colors = [];
+    const pale = new T.Color(spec.color);
+    const dark = new T.Color(spec.dark);
+    const patina = spec.patina ? new T.Color(spec.patina) : null;
+    for (let face = 0; face < attr.count / 3; face++) {
+      const hue = Soil.noise(face, index, 5, 65);
+      color.copy(dark).lerp(pale, 0.52 + hue * 0.48);
+      if (patina && hue < 0.24) color.copy(patina).multiplyScalar(0.82 + hue);
+      for (let i = face * 3; i < face * 3 + 3; i++) {
+        const x = attr.getX(i), y = attr.getY(i), z = attr.getZ(i);
+        const shape = 0.91 + Math.sin(x * 29 + y * 17 + z * 48 + index) * 0.16;
+        attr.setXYZ(i, x * shape, y * shape, z * shape);
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+    geometry.computeVertexNormals();
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+    return geometry;
+  }
+
+  const oreGeometries = Soil.minerals.map(mineralGeometry);
+  const oreMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.15 });
+  const capsuleGeometry = new T.CylinderGeometry(0.69, 0.69, 1.85, 8);
+  const capsuleMaterial = new T.MeshStandardMaterial({
+    color: 0xe8c176, roughness: 0.37, metalness: 0.28,
+  });
+
+  const gold = new T.MeshStandardMaterial({ color: 0xefbd58, roughness: 0.37, metalness: 0.22, emissive: 0x221404 });
+  const wood = new T.MeshStandardMaterial({ color: 0x8e5732, roughness: 0.8 });
+  const stoneGreen = new T.MeshStandardMaterial({ color: 0x48cb8c, roughness: 0.29, emissive: 0x062b1d });
+
+  function treasureMesh(kind) {
+    const cache = new T.Group();
+    function part(geometry, material, x, y, z) {
+      const component = new T.Mesh(geometry, material);
+      component.position.set(x, y, z);
+      cache.add(component);
+      return component;
+    }
+    if (kind === 0) {
+      const coin = new T.CylinderGeometry(0.52, 0.52, 0.095, 15);
+      for (let i = 0; i < 6; i++) part(coin, gold, (i % 3 - 1) * 0.43, i * 0.07 - 0.2, i % 2 * 0.39 - 0.2);
+    } else if (kind === 1) {
+      part(new T.TorusGeometry(0.62, 0.15, 8, 24), gold, 0, 0, 0).rotation.x = -0.75;
+    } else if (kind === 2) {
+      part(new T.CylinderGeometry(0.69, 0.63, 0.23, 8), gold, 0, 0, 0);
+      part(new T.OctahedronGeometry(0.49), stoneGreen, 0, 0.22, 0).scale.y = 0.65;
+    } else {
+      part(new T.BoxGeometry(1.47, 0.82, 0.94), wood, 0, -0.17, 0);
+      part(new T.BoxGeometry(1.52, 0.32, 0.98), wood, 0, 0.38, 0);
+      const strap = new T.BoxGeometry(0.13, 1.14, 0.95);
+      for (const x of [-0.56, 0.56]) part(strap, gold, x, -0.02, 0.035);
+      part(new T.BoxGeometry(0.32, 0.28, 0.10), gold, 0, 0.17, 0.49);
+    }
+    return cache;
+  }
+
+  function showMinerals(terrain, area) {
+    const candidates = terrain.nearby(area);
+    for (const deposit of candidates) {
+      if (minerals.has(deposit.id) || !terrain.isExposed(deposit)) continue;
+      const index = deposit.mineral;
+      const capsule = deposit.capsule !== undefined;
+      const treasure = deposit.treasure !== undefined;
+      const mesh = treasure ? treasureMesh(deposit.treasure) :
+        new T.Mesh(capsule ? capsuleGeometry : oreGeometries[index], capsule ? capsuleMaterial : oreMaterial);
+      mesh.position.set(deposit.x, deposit.y, deposit.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const silhouette = capsule || treasure ? [1,1,1] : index >= 7 ? [0.86, 1.13, 0.90] : [1, 0.92, 0.93];
+      mesh.scale.set(...silhouette).multiplyScalar(deposit.radius);
+      mesh.rotation.set(Soil.noise(deposit.id, 0, 0, 42) * 3, deposit.id * 0.81 % 6.28, capsule ? 0.65 : -0.28);
+      mesh.traverse(part => {
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        part.receiveShadow = true;
+        part.userData.deposit = deposit;
+      });
+      mesh.updateMatrixWorld(true);
+      minerals.set(deposit.id, mesh);
+      rocks.add(mesh);
+    }
+  }
+
+  function addMesh(id, geometry) {
+    const mesh = new T.Mesh(geometry, dirtMaterial);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    chunks.set(id, mesh);
+    scene.add(mesh);
+  }
+
+  function buildFlat(id, x0, x1, z0, z1) {
+    const geometry = new T.PlaneGeometry(x1 - x0, z1 - z0);
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const dirt = palette[0].clone().multiplyScalar(1.0);
+    geometry.setAttribute('color', new T.Float32BufferAttribute(
+      Array.from({length: 4}, () => [dirt.r, dirt.g, dirt.b]).flat(), 3));
+    addMesh(id, geometry);
+  }
+
+  function build(terrain, col, row, line, edited) {
+    const id = col + ',' + row + ',' + line;
+    const prior = chunks.get(id);
+    if (prior) {
+      scene.remove(prior);
+      prior.geometry.dispose();
+      chunks.delete(id);
+    }
+    const x0 = Math.max(-edge, col * chunkSize), x1 = Math.min(edge, (col + 1) * chunkSize);
+    const y0 = Math.max(-layers, row * chunkSize), y1 = Math.min(0, (row + 1) * chunkSize);
+    const z0 = Math.max(-edge, line * chunkSize), z1 = Math.min(edge, (line + 1) * chunkSize);
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+    if (!edited) {
+      if (row === -1) buildFlat(id, x0, x1, z0, z1);
+      return;
+    }
+    const width = (x1 - x0) * grid + 1, height = (y1 - y0) * grid + 1, length = (z1 - z0) * grid + 1;
+    const count = width * height * length;
+    const layerStride = width * height;
+    const value = new Float32Array(count);
+    let sample = 0;
+    for (let k = 0; k < length; k++) {
+      for (let j = 0; j < height; j++) {
+        for (let i = 0; i < width; i++) value[sample++] = terrain.density(x0 + i * spacing, y0 + j * spacing, z0 + k * spacing);
+      }
+    }
+    const positions = [], normals = [], colors = [], texcoords = [], triangles = [];
+    const vertices = new Map();
+    const offsets = cornerOffsets.map(([x, y, z]) => x + y * width + z * layerStride);
+
+    function edgeVertex(first, last) {
+      if (first > last) [first, last] = [last, first];
+      const key = first * count + last;
+      if (vertices.has(key)) return vertices.get(key);
+      const t = value[first] / (value[first] - value[last]);
+      const x = x0 + (first % width + ((last % width) - (first % width)) * t) * spacing;
+      const yFirst = Math.floor(first / width) % height, yLast = Math.floor(last / width) % height;
+      const y = y0 + (yFirst + (yLast - yFirst) * t) * spacing;
+      const zFirst = Math.floor(first / layerStride), zLast = Math.floor(last / layerStride);
+      const z = z0 + (zFirst + (zLast - zFirst) * t) * spacing;
+      const eps = 0.055;
+      const nx = terrain.density(x - eps, y, z) - terrain.density(x + eps, y, z);
+      const ny = terrain.density(x, y - eps, z) - terrain.density(x, y + eps, z);
+      const nz = terrain.density(x, y, z - eps) - terrain.density(x, y, z + eps);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      const index = positions.length / 3;
+      positions.push(x, y, z);
+      normals.push(nx / len, ny / len, nz / len);
+      const layer = Math.max(0, (-y + 0.37 * Math.sin(x * 1.1 + z * 0.8)) / 22);
+      color.copy(palette[Math.min(4, Math.floor(layer))]);
+      color.lerp(palette[Math.min(4, Math.ceil(layer))], layer % 1);
+      const fleck = 0.94 + (Math.sin(x * 8 + z * 9 + y * 7) * 0.055 + Math.cos(x * 2 - y * 3) * 0.06) *
+        Math.min(1, -y * 3);
+      const shade = Math.max(0.72, 1 + y * 0.025) * (0.91 + Math.max(0, ny / len) * 0.15);
+      color.multiplyScalar(fleck * shade);
+      colors.push(color.r, color.g, color.b);
+      texcoords.push(x, z);
+      vertices.set(key, index);
+      return index;
+    }
+
+    function face(a, b, c, solid) {
+      const i = a * 3, j = b * 3, k = c * 3;
+      const ux = positions[j] - positions[i], uy = positions[j+1] - positions[i+1], uz = positions[j+2] - positions[i+2];
+      const vx = positions[k] - positions[i], vy = positions[k+1] - positions[i+1], vz = positions[k+2] - positions[i+2];
+      const sx = x0 + (solid % width) * spacing - positions[i];
+      const sy = y0 + (Math.floor(solid / width) % height) * spacing - positions[i+1];
+      const sz = z0 + Math.floor(solid / layerStride) * spacing - positions[i+2];
+      const towardSoil = (uy * vz - uz * vy) * sx + (uz * vx - ux * vz) * sy + (ux * vy - uy * vx) * sz;
+      if (towardSoil > 0) triangles.push(a, c, b);
+      else triangles.push(a, b, c);
+    }
+
+    for (let k = 0; k < length - 1; k++) {
+      for (let j = 0; j < height - 1; j++) {
+        for (let i = 0; i < width - 1; i++) {
+          const start = k * layerStride + j * width + i;
+          const sign = value[start] > 0;
+          if (offsets.every(offset => (value[start + offset] > 0) === sign)) continue;
+          for (const tetra of tetrahedra) {
+            const inside = [], outside = [];
+            for (const corner of tetra) {
+              const index = start + offsets[corner];
+              (value[index] > 0 ? inside : outside).push(index);
+            }
+            if (inside.length === 0 || outside.length === 0) continue;
+            if (inside.length === 2) {
+              const a = edgeVertex(inside[0], outside[0]), b = edgeVertex(inside[0], outside[1]);
+              const c = edgeVertex(inside[1], outside[0]), d = edgeVertex(inside[1], outside[1]);
+              face(a, b, c, inside[0]);
+              face(c, b, d, inside[0]);
+            } else {
+              const single = inside.length === 1 ? inside[0] : outside[0];
+              const other = inside.length === 1 ? outside : inside;
+              face(...other.map(index => edgeVertex(single, index)), inside[0]);
+            }
+          }
+        }
+      }
+    }
+    if (!triangles.length) return;
+    const geometry = new T.BufferGeometry();
+    geometry.setIndex(triangles);
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(texcoords, 2));
+    addMesh(id, geometry);
+  }
+
+  const dirtyChunks = new Map();
+  const chunk = value => Math.floor(value / chunkSize);
+
+  function include(bounds, list, edited = true) {
+    for (let x = chunk(bounds.xMin); x <= chunk(bounds.xMax); x++) {
+      for (let y = chunk(bounds.yMin); y <= chunk(bounds.yMax); y++) {
+        for (let z = chunk(bounds.zMin); z <= chunk(bounds.zMax); z++) list.set(x + ',' + y + ',' + z, [x, y, z, edited]);
+      }
+    }
+  }
+
+  function buildArea(terrain, col, row, line, edited) {
+    if (edited) {
+      showMinerals(terrain, {
+        xMin: col * chunkSize - 0.42, xMax: (col + 1) * chunkSize + 0.42,
+        yMin: row * chunkSize - 0.42, yMax: (row + 1) * chunkSize + 0.42,
+        zMin: line * chunkSize - 0.42, zMax: (line + 1) * chunkSize + 0.42,
+      });
+    }
+    build(terrain,col,row,line,edited);
+  }
+
+  function update(terrain, area) {
+    if (area) {
+      include(area,dirtyChunks);
+      return;
+    }
+    dirtyChunks.clear();
+    chunks.forEach(mesh => { scene.remove(mesh); mesh.geometry.dispose(); });
+    chunks.clear();
+    minerals.clear();
+    rocks.clear();
+    const changed = new Map();
+    include({ xMin: -edge, xMax: edge, yMin: -spacing, yMax: 0, zMin: -edge, zMax: edge }, changed,false);
+    for (const edit of terrain.cuts) include(Soil.bounds(edit, 0.25),changed);
+    changed.forEach(entry => buildArea(terrain,...entry));
+  }
+
+  function drain(terrain, viewer) {
+    if (!dirtyChunks.size) return false;
+    const center = [viewer.x/chunkSize-0.5,viewer.y/chunkSize-0.5,viewer.z/chunkSize-0.5];
+    const distance = ([x,y,z]) => (x-center[0])**2+(y-center[1])**2+(z-center[2])**2;
+    const queue = [...dirtyChunks].sort((a,b) => distance(a[1])-distance(b[1]));
+    const deadline = performance.now()+4;
+    for (const [key,entry] of queue) {
+      dirtyChunks.delete(key);
+      buildArea(terrain,...entry);
+      if (performance.now() >= deadline) break;
+    }
+    return true;
+  }
+
+  function collect(deposit) {
+    const mesh = minerals.get(deposit.id);
+    if (!mesh) return;
+    rocks.remove(mesh);
+    minerals.delete(deposit.id);
+  }
+
+  const raycaster = new T.Raycaster();
+  function aim(origin, direction, distance) {
+    raycaster.set(origin, direction);
+    raycaster.far = distance + 0.025;
+    const hit = raycaster.intersectObjects(rocks.children, true)[0];
+    return hit ? { point: hit.point, deposit: hit.object.userData.deposit } : null;
+  }
+
+  return { update, drain, collect, aim };
+}

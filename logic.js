@@ -1,0 +1,253 @@
+'use strict';
+
+const Excavation = (() => {
+  const soil = typeof module === 'undefined' ? Soil : require('./terrain.js');
+  const { size, edge, layers, minerals, treasureKinds: treasures, bandAtDepth, noise } = soil;
+  const storageKey = 'depth-signal-v6';
+  const legacyStorageKey = 'depth-signal-v1';
+  const capsules = [
+    { x: 0, depth: 18, z: 0, name: 'Эхо' },
+    { x: 2, depth: 53, z: -2, name: 'Прилив' },
+    { x: -3, depth: 104, z: 2, name: 'Маяк' },
+  ];
+  const formerCapsules = [{ x: 0, depth: 5, z: 0 }, { x: 2, depth: 14, z: -2 }, { x: -3, depth: 25, z: 2 }];
+  const lampPrice = 8;
+  const rechargePrice = 8;
+  const shop = { x: 4.9, z: 2.1, counterX: 3.75, counterZ: 2.1 };
+  const flight = [
+    { thrust: 0, speed: 0, seconds: 0 },
+    { thrust: 24, speed: 2.45, seconds: 2.8 },
+    { thrust: 30, speed: 4.2, seconds: 4.8 },
+    { thrust: 39, speed: 6.8, seconds: 7.5 },
+    { thrust: 43, speed: 7.6, seconds: 8.6 },
+    { thrust: 48, speed: 8.4, seconds: 10 },
+  ];
+  const legacyCargo = ['copper', 'amethyst', 'opal'];
+  const upgradeDepths = [0, 22, 52, 82, 108];
+  const upgrades = {
+    jetpack: { name: 'Реактивный ранец', costs: [64, 250, 780, 2350, 5200], values: flight.map(level => level.speed), unit: 'м/с' },
+    speed: { name: 'Скорость лопаты', costs: [56, 205, 630, 1950, 4550], values: [1, 0.79, 0.62, 0.49, 0.4, 0.33], unit: 'с/взмах' },
+    radius: { name: 'Радиус лопаты', costs: [72, 270, 825, 2500, 5600], values: [0.37, 0.54, 0.72, 0.91, 1.12, 1.38], unit: 'м' },
+    battery: { name: 'Аккумулятор', costs: [60, 220, 695, 2150, 4900], values: [48, 65, 85, 110, 145, 190], unit: 'ед. заряда' },
+    bag: { name: 'Рюкзак', costs: [52, 180, 555, 1650, 3950], values: [8, 12, 17, 24, 33, 45], unit: 'мест' },
+  };
+
+  function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
+    return {
+      seed, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
+      charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
+    };
+  }
+
+  const capacity = (state, item) => upgrades[item].values[state.levels[item]];
+  const cargoCount = state => state.cargo.reduce((sum, amount) => sum + amount, 0);
+  const cargoValue = state => state.cargo.reduce((sum, amount, index) => sum + amount * minerals[index].value, 0);
+
+  const treasureValue = state => state.treasureCargo.reduce((sum, amount, index) => sum + amount * treasures[index].value, 0);
+
+  function detectTreasure(state, origin, aim) {
+    const range = 7.5;
+    let nearest = null;
+    let distance = range;
+    for (const find of state.terrain.treasures) {
+      if (state.terrain.collected.has(find.id)) continue;
+      const measured = Math.hypot(find.x - origin.x, find.y - origin.y, find.z - origin.z);
+      if (measured >= distance) continue;
+      nearest = find;
+      distance = measured;
+    }
+    if (!nearest) return null;
+    const dx = nearest.x - origin.x, dy = nearest.y - origin.y, dz = nearest.z - origin.z;
+    const facing = distance > 0.001 ? (dx * aim.x + dy * aim.y + dz * aim.z) / distance : 1;
+    const aimStrength = Math.max(0, Math.min(1, (facing + 0.15) / 1.15));
+    const closeness = 1 - distance / range;
+    const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
+    return { distance, strength, facing, dx, dy, dz };
+  }
+
+  function detectorInterval(distance) {
+    return 0.16 + 0.94 * (Math.max(0, Math.min(7.5, distance)) / 7.5) ** 1.08;
+  }
+
+  function excavate(state, target) {
+    const terrain = state.terrain;
+    const { deposit, point, direction } = target;
+    if (deposit && (terrain.collected.has(deposit.id) || !terrain.isExposed(deposit))) return { status: 'empty' };
+    if (point && terrain.bedrock(point.x, point.y, point.z) >= -0.025 && !deposit) return { status: 'solid' };
+    if (!state.charge) return { status: 'charge' };
+
+    if (deposit) {
+      if (deposit.capsule === undefined && deposit.treasure === undefined && cargoCount(state) >= capacity(state, 'bag')) return { status: 'full' };
+      state.charge--;
+      terrain.collect(deposit.id);
+      if (deposit.capsule !== undefined) {
+        const index = deposit.capsule;
+        state.found[index] = true;
+        return { status: 'capsule', index };
+      }
+      if (deposit.treasure !== undefined) {
+        const index = deposit.treasure;
+        state.treasureCargo[index]++;
+        return { status: 'treasure', index };
+      }
+      const index = deposit.mineral;
+      state.cargo[index]++;
+      return { status: 'ore', index };
+    }
+
+    if (!point || !direction) return { status: 'empty' };
+    const radius = shovelRadius(state);
+    const inset = radius * 0.33;
+    const edit = {
+      x: point.x + direction.x * inset,
+      y: point.y + direction.y * inset,
+      z: point.z + direction.z * inset,
+      radius,
+    };
+    state.charge--;
+    return { status: 'dug', area: terrain.cut(edit) };
+  }
+
+  function shovelRadius(state) {
+    return capacity(state, 'radius');
+  }
+
+  const jetpackStats = (state, level = state.levels.jetpack) => flight[level];
+
+  function shovelTime(state) {
+    return capacity(state, 'speed');
+  }
+
+  function buyLamp(state) {
+    if (state.credits < lampPrice) return false;
+    state.credits -= lampPrice;
+    state.lamps++;
+    return true;
+  }
+
+  function mountLamp(state, point) {
+    if (!state.lamps || state.terrain.density(point.x, point.y, point.z) > 0) return false;
+    if (state.placedLamps.some(lamp => Math.hypot(lamp.x - point.x, lamp.y - point.y, lamp.z - point.z) < 0.75)) return false;
+    state.lamps--;
+    state.placedLamps.push({ x: point.x, y: point.y, z: point.z });
+    return true;
+  }
+
+  function creditSale(state, value) {
+    const repayment = Math.min(value, state.debt);
+    state.debt -= repayment;
+    state.credits += value - repayment;
+    return value;
+  }
+
+  function exchange(state) {
+    const value = cargoValue(state);
+    state.cargo.fill(0);
+    return creditSale(state, value);
+  }
+
+  function exchangeTreasures(state) {
+    const value = treasureValue(state);
+    state.treasureCargo.fill(0);
+    return creditSale(state, value);
+  }
+
+  function recharge(state, allowDebt = false) {
+    const limit = capacity(state, 'battery');
+    if (state.charge >= limit) return false;
+    const shortfall = Math.max(0, rechargePrice - state.credits);
+    if (shortfall && (!allowDebt || state.charge !== 0)) return false;
+    state.credits -= rechargePrice - shortfall;
+    state.debt += shortfall;
+    state.charge = limit;
+    return true;
+  }
+
+  function buy(state, item) {
+    if (!Object.hasOwn(upgrades, item)) return false;
+    const cost = upgrades[item].costs[state.levels[item]];
+    if (cost === undefined || state.credits < cost || state.record < upgradeDepths[state.levels[item]]) return false;
+    state.credits -= cost;
+    state.levels[item]++;
+    if (item === 'jetpack') state.fuel = jetpackStats(state).seconds;
+    return true;
+  }
+
+  function serialize(state) {
+    const { terrain, ...progress } = state;
+    return { version: 7, ...progress, cuts: terrain.cuts, collected: [...terrain.collected] };
+  }
+
+  function restore(data, sharedTerrain) {
+    if (![1, 2, 3, 4, 5, 6, 7].includes(data?.version) || !Number.isInteger(data.seed)) return createGame();
+    const state = createGame(data.seed, sharedTerrain);
+    const bounded = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(0, value)) : 0;
+    for (const item of Object.keys(upgrades)) state.levels[item] = bounded(data.levels?.[item], upgrades[item].costs.length);
+    if (data.version < 5) {
+      state.levels.speed = bounded(data.levels?.drill, 3);
+      state.levels.radius = state.levels.speed;
+    }
+    const validId = id => Number.isInteger(id) && id >= 0 && id < size * size * layers + state.terrain.treasures.length;
+    if (data.version === 1 && Array.isArray(data.removed)) {
+      for (const id of new Set(data.removed.filter(id => validId(id) && id < size * size * layers))) state.terrain.migrate(id);
+    }
+    if (data.version >= 2) {
+      if (Array.isArray(data.collected)) {
+        for (const id of data.collected.filter(validId)) state.terrain.collect(id);
+      }
+      if (Array.isArray(data.cuts)) {
+        for (const edit of data.cuts) {
+          if (!edit || ![edit.x, edit.y, edit.z, edit.radius].every(Number.isFinite)) continue;
+          if (Math.abs(edit.x) > edge || Math.abs(edit.z) > edge || edit.y < -layers || edit.y > 1 ||
+              edit.radius < 0.3 || edit.radius > 1.45) continue;
+          state.terrain.cut(edit);
+        }
+      }
+    }
+    if (data.version < 3) {
+      const previousFinds = new Set((data.version === 1 ? data.removed : data.collected) || []);
+      formerCapsules.forEach(({x, depth, z}, index) => {
+        if (!previousFinds.has(state.terrain.idAt(x, depth, z)) && data.found?.[index] !== true) return;
+        const moved = capsules[index];
+        state.terrain.collect(state.terrain.idAt(moved.x, moved.depth, moved.z));
+      });
+    }
+    state.credits = bounded(data.credits, 1000000);
+    state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
+    state.debt = bounded(data.debt, Number.MAX_SAFE_INTEGER);
+    state.lamps = bounded(data.lamps, 125000);
+    if (Array.isArray(data.placedLamps)) {
+      state.placedLamps = data.placedLamps.filter(point => point && [point.x, point.y, point.z].every(Number.isFinite) &&
+        Math.abs(point.x) <= edge && Math.abs(point.z) <= edge && point.y >= -layers && point.y <= 1);
+    }
+    const position = data.position;
+    if (position && [position.x, position.y, position.z, position.yaw, position.pitch].every(Number.isFinite) &&
+        Math.abs(position.x) <= 23 && Math.abs(position.z) <= 23 && position.y >= -layers - 1 && position.y <= 256) {
+      const vy = Number.isFinite(position.vy) ? Math.min(13, Math.max(-13, position.vy)) : undefined;
+      state.position = {x: position.x, y: position.y, z: position.z, yaw: position.yaw, pitch: position.pitch};
+      if (vy !== undefined) state.position.vy = vy;
+    } else {
+      state.position = soil.resumeNearExcavation(state.terrain);
+    }
+    const maximumFuel = jetpackStats(state).seconds;
+    state.fuel = Number.isFinite(data.fuel) ? Math.min(maximumFuel, Math.max(0, data.fuel)) : maximumFuel;
+    state.charge = bounded(data.charge, capacity(state, 'battery'));
+    state.record = Number.isFinite(data.record) ? Math.max(0, Math.min(layers, data.record)) : 0;
+    state.found = capsules.map(({x, depth, z}) => !state.terrain.depositAt(x, depth, z));
+    state.won = data.won === true && state.found.every(Boolean);
+    let remaining = capacity(state, 'bag');
+    state.cargo = minerals.map(({key}, index) => {
+      const previousIndex = data.version < 4 ? legacyCargo.indexOf(key) : index;
+      const amount = bounded(data.cargo?.[previousIndex], remaining);
+      remaining -= amount;
+      return amount;
+    });
+    return state;
+  }
+
+  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, noise, createGame,
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelRadius, shovelTime, jetpackStats, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+})();
+
+if (typeof module !== 'undefined') module.exports = Excavation;

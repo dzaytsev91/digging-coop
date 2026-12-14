@@ -1,0 +1,17 @@
+{
+  "name": "depth-signal",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Browser excavation game with a shared WebSocket room",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node coop-server.cjs",
+    "test": "node --test",
+    "build:pages": "node build-pages.cjs"
+  },
+  "dependencies": {
+    "ws": "8.21.0"
+  }
+}

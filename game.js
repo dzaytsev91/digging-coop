@@ -1,0 +1,937 @@
+'use strict';
+
+(() => {
+  const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
+  const rules = Excavation;
+  const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const keys = new Set();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const spawn = { x: 0.5, y: 0.14, z: 4.7 };
+  let state = Coop.room ? rules.createGame(5) : load();
+  let world;
+  try {
+    world = makeWorld(ui.view, state.seed);
+  } catch (error) {
+    ui.play.disabled = true;
+    document.querySelector('.intro-panel p').textContent =
+      'Для запуска игры включи аппаратное ускорение браузера и перезагрузи страницу.';
+    console.error(error);
+    return;
+  }
+  world.updateGround(state.terrain);
+  world.setLamps(state.placedLamps);
+
+  const camera = world.camera;
+  const player = { ...spawn, vy: 0, ...state.position, grounded: false };
+  const ray = new THREE.Vector3();
+  const lastClear = { ...player };
+  let yaw = state.position?.yaw ?? 0;
+  let pitch = state.position?.pitch ?? -0.385;
+  let climbGrace = 0;
+  let screen = 'intro';
+  let digging = false;
+  let digRequested = false;
+  let swing = null;
+  let noticeUntil = 0;
+  let kick = 0;
+  let stride = 0;
+  let target = null;
+  let mouseDrag = null;
+  let muted = false;
+  let audio;
+  let fieldEffects;
+  let lastDetectorPing = -Infinity;
+  let lastSaved = 0;
+  let previousTime = performance.now();
+  let lastHud = 0;
+  let lockWanted = false;
+  let coopPlayer = null;
+  let coopName = '';
+  let rosterText = '';
+  let coopOnline = false;
+  let revision = -1;
+  let digPending = false;
+
+  if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = 'Продолжить раскопки';
+  ui.cut.hidden = true;
+
+  function load() {
+    try {
+      const saved = localStorage.getItem(rules.storageKey) ?? localStorage.getItem(rules.legacyStorageKey);
+      return rules.restore(JSON.parse(saved));
+    } catch {
+      return rules.createGame();
+    }
+  }
+
+  function save() {
+    if (Coop.room) return;
+    try {
+      const {x, y, z, vy} = player;
+      state.position = {x, y, z, yaw, pitch, vy};
+      localStorage.setItem(rules.storageKey, JSON.stringify(rules.serialize(state)));
+      lastSaved = performance.now();
+    } catch {
+      // The game remains playable when browser storage is unavailable.
+    }
+  }
+
+  function positionForRoom() {
+    return {x:player.x, y:player.y, z:player.z, vy:player.vy, yaw, pitch, fuel:state.fuel};
+  }
+
+  function accountFromRoom(account) {
+    for (const key of ['credits','debt','cargo','treasureCargo','levels','charge','lamps']) state[key] = account[key];
+    state.record = Math.max(state.record, account.record);
+  }
+
+  function roomPlayers(players) {
+    const others = players.filter(other => other.id !== coopPlayer);
+    world.updatePlayers(others);
+    ui['coop-roster'].hidden = !Coop.room;
+    const display = others.map(other => [other.name, formatDepth.format(Math.max(0,-other.y)) + ' м']);
+    const signature = JSON.stringify(display);
+    if (signature === rosterText) return;
+    rosterText = signature;
+    const entries = display.map(([nameText, depthText]) => {
+      const row = document.createElement('div');
+      const name = document.createElement('span');
+      const depth = document.createElement('span');
+      name.textContent = nameText;
+      depth.textContent = depthText;
+      row.append(name,depth);
+      return row;
+    });
+    ui['coop-players'].replaceChildren(...entries);
+    if (!entries.length) ui['coop-players'].textContent = 'Других игроков пока нет';
+  }
+
+  function roomPing(ping) {
+    ui['coop-ping'].textContent = ping === null ? '—' : ping + ' мс';
+    ui['coop-ping'].dataset.quality = ping > 180 ? 'slow' : '';
+  }
+
+  function roomSnapshot(snapshot, account) {
+    if (!coopPlayer) {
+      coopPlayer = account.id;
+      coopName = account.name;
+      const position = account.position ?? spawn;
+      Object.assign(player, position);
+      Object.assign(lastClear, player);
+      yaw = position.yaw ?? 0;
+      pitch = position.pitch ?? -0.385;
+      state.fuel = account.fuel;
+    }
+    if (revision !== snapshot.revision) {
+      const localFuel = state.fuel;
+      state = rules.restore({version:7,...account,seed:snapshot.seed, cuts:snapshot.cuts,
+        collected:snapshot.collected, placedLamps:snapshot.lamps, found:snapshot.found, won:snapshot.won});
+      state.fuel = localFuel;
+      revision = snapshot.revision;
+      world.updateGround(state.terrain);
+      world.setLamps(state.placedLamps);
+    }
+    accountFromRoom(account);
+    roomPlayers(snapshot.players);
+  }
+
+  function roomChange(change) {
+    if (change.revision <= revision) return;
+    if (change.cut) world.updateGround(state.terrain,state.terrain.cut(change.cut));
+    if (change.collected !== undefined) {
+      state.terrain.collect(change.collected);
+      world.collectDeposit({id:change.collected});
+    }
+    if (change.found) state.found = change.found;
+    if (change.lamp) {
+      state.placedLamps.push(change.lamp);
+      world.addLamp(change.lamp);
+    }
+    if (change.won) state.won = true;
+    revision = change.revision;
+    if (screen === 'shop') drawShop();
+  }
+
+  function roomConnection(online, reason) {
+    coopOnline = online;
+    ui.play.disabled = !online;
+    ui.resume.disabled = !online;
+    ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
+      (reason ?? 'Восстанавливаем связь с комнатой…');
+    if (!online && screen === 'play') notify('Связь прервалась · ждём переподключения');
+  }
+
+  async function roomAction(type, extra = {}) {
+    try {
+      const {result, player:account} = await Coop.action({type,...extra,pose:positionForRoom()});
+      accountFromRoom(account);
+      return result;
+    } catch (error) {
+      notify(error.message);
+      return null;
+    }
+  }
+
+  async function purchase(type, local, extra) {
+    if (!Coop.room) return local();
+    const result = await roomAction(type,extra);
+    if (result?.status === 'ok' && extra?.item === 'jetpack') state.fuel = rules.jetpackStats(state).seconds;
+    if (result?.status === 'shop') notify('Подойди к стойке «Снабжение»');
+    return result?.status === 'ok';
+  }
+
+  function notify(message) {
+    ui.notice.textContent = message;
+    noticeUntil = performance.now() + 2200;
+  }
+
+  function sound(freq, duration, type = 'triangle') {
+    if (muted || !audio || audio.state !== 'running') return;
+    const oscillator = audio.createOscillator();
+    const volume = audio.createGain();
+    const now = audio.currentTime;
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(freq, now);
+    oscillator.frequency.exponentialRampToValueAtTime(type === 'triangle' ? freq * 1.52 : freq * 0.32, now + duration);
+    volume.gain.setValueAtTime(0.055, now);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    oscillator.connect(volume).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(now + duration);
+  }
+
+  function initAudio() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio || muted) return;
+    try {
+      audio ??= new Audio();
+      fieldEffects ??= makeFieldEffects(audio);
+      audio.resume().catch(() => {});
+    } catch {
+      // Audio is optional.
+    }
+  }
+
+  function show(next) {
+    screen = next;
+    fieldEffects?.thrust(0);
+    keys.clear();
+    digging = false;
+    digRequested = false;
+    swing = null;
+    mouseDrag = null;
+    ui.hud.hidden = next !== 'play';
+    for (const overlay of ['intro', 'pause', 'shop', 'inventory', 'ending']) ui[overlay].hidden = overlay !== next;
+    if (next !== 'play') {
+      lockWanted = false;
+      if (document.pointerLockElement === ui.view) document.exitPointerLock();
+    }
+    if (next === 'pause') ui.resume.focus({ preventScroll: true });
+    if (next === 'inventory') ui['close-bag'].focus({ preventScroll: true });
+    if (next === 'shop') ui['close-shop'].focus({ preventScroll: true });
+    if (next === 'ending') ui.continue.focus({ preventScroll: true });
+  }
+
+  function begin() {
+    if (Coop.room && !coopOnline) return;
+    initAudio();
+    show('play');
+    orient();
+    drawHud();
+    save();
+    if (touch || !ui.view.requestPointerLock) return;
+    lockWanted = true;
+    try {
+      ui.view.requestPointerLock()?.catch(() => { lockWanted = false; });
+    } catch {
+      lockWanted = false;
+    }
+  }
+
+  function shopDistance() {
+    return Math.hypot(player.x - rules.shop.counterX, player.z - rules.shop.counterZ);
+  }
+
+  function stationInReach() {
+    return player.y >= -0.20 && player.y <= 1.0 && shopDistance() <= 1.55 && player.x <= rules.shop.x - 0.3;
+  }
+
+  function openStation() {
+    if (!stationInReach()) {
+      notify('Подойди к стойке «Снабжение» рядом с раскопками');
+      return;
+    }
+    drawShop();
+    show('shop');
+  }
+
+  function cargoItems() {
+    return rules.minerals.flatMap((ore, index) => {
+      const amount = state.cargo[index];
+      return amount ? [{ore, amount}] : [];
+    });
+  }
+
+  function valuableItems() {
+    return rules.treasures.flatMap((ore, index) => {
+      const amount = state.treasureCargo[index];
+      return amount ? [{ore, amount}] : [];
+    });
+  }
+
+  function openBag() {
+    ui['inventory-summary'].textContent = rules.cargoCount(state) + ' / ' + rules.capacity(state, 'bag') +
+      ' мест · Лампы с собой: ' + state.lamps;
+    ui['inventory-items'].replaceChildren(...[...cargoItems(), ...valuableItems()].map(({ore, amount}) => {
+      const row = document.createElement('div');
+      row.className = 'inventory-entry';
+      const name = document.createElement('span');
+      name.textContent = ore.name;
+      name.style.color = ore.color;
+      const count = document.createElement('b');
+      count.textContent = '× ' + amount;
+      row.append(name, count);
+      return row;
+    }));
+    if (!ui['inventory-items'].children.length) ui['inventory-items'].textContent = 'Образцов пока нет';
+    show('inventory');
+  }
+
+  function drawShop() {
+    const value = rules.cargoValue(state);
+    ui['shop-credits'].textContent = state.credits;
+    ui['shop-debt'].hidden = !state.debt;
+    ui['shop-debt'].textContent = 'Долг за зарядку · ' + state.debt + ' ₽';
+    ui.sell.textContent = value ? 'Продать за ' + value + ' ₽' : 'Продать образцы';
+    ui.sell.disabled = !value;
+    ui.samples.replaceChildren(...cargoItems().map(({ore, amount}) => {
+      const sample = document.createElement('span');
+      sample.style.color = ore.color;
+      sample.textContent = ore.name + ' × ' + amount;
+      return sample;
+    }));
+    if (!ui.samples.children.length) ui.samples.textContent = 'Рудных образцов нет';
+    const valuable = rules.treasureValue(state);
+    ui['treasure-trade'].hidden = !valuable;
+    ui['sell-treasures'].textContent = 'Продать за ' + valuable + ' ₽';
+    ui['sell-treasures'].setAttribute('aria-label', 'Продать сокровища за ' + valuable + ' ₽');
+    ui['treasure-samples'].replaceChildren(...valuableItems().map(({ore, amount}) => {
+      const label = document.createElement('span');
+      label.style.color = ore.color;
+      label.textContent = ore.name + ' × ' + amount;
+      return label;
+    }));
+
+    const full = state.charge === rules.capacity(state, 'battery');
+    const emergency = state.charge === 0 && state.credits < rules.rechargePrice;
+    ui['shop-charge'].textContent = 'Заряд ' + state.charge + '/' + rules.capacity(state, 'battery') +
+      (emergency ? ' · остаток спишется из выручки' : '');
+    ui.recharge.disabled = full || (state.credits < rules.rechargePrice && !emergency);
+    ui.recharge.textContent = full ? 'Полный заряд' : emergency ? 'В долг · ' + rules.rechargePrice + ' ₽' :
+      'Зарядить за ' + rules.rechargePrice + ' ₽';
+    ui.upgrades.replaceChildren(...Object.entries(rules.upgrades).map(([item, upgrade]) => {
+      const row = document.createElement('div');
+      row.className = 'upgrade';
+      const text = document.createElement('div');
+      const name = document.createElement('strong');
+      const info = document.createElement('small');
+      const button = document.createElement('button');
+      const level = state.levels[item];
+      const price = upgrade.costs[level];
+      const next = upgrade.values[level + 1];
+      name.textContent = upgrade.name;
+      const levelText = upgrade.values[level].toLocaleString('ru') +
+        (next === undefined ? '' : ' → ' + next.toLocaleString('ru')) + ' ' + upgrade.unit;
+      const currentFuel = rules.jetpackStats(state).seconds.toLocaleString('ru');
+      const nextFuel = item === 'jetpack' && next !== undefined
+        ? ' → ' + rules.jetpackStats(state, level + 1).seconds.toLocaleString('ru') : '';
+      info.textContent = item === 'jetpack'
+        ? 'Уровень ' + level + '/' + upgrade.costs.length + ' · ' + levelText + ' · Тяга ' + currentFuel + nextFuel + ' с'
+        : levelText;
+      button.type = 'button';
+      button.className = 'secondary';
+      const depthNeeded = rules.upgradeDepths[level];
+      const locked = price !== undefined && state.record < depthNeeded;
+      button.disabled = price === undefined || state.credits < price || locked;
+      button.textContent = price === undefined ? 'Максимум' : locked ? 'С ' + depthNeeded + ' м' : price + ' ₽';
+      if (locked) info.textContent += ' · Цена ' + price + ' ₽';
+      button.setAttribute('aria-label', (item === 'jetpack' && !level ? 'Купить: ' : 'Улучшить: ') + upgrade.name + ', ' + button.textContent);
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        if (!await purchase('buy', () => rules.buy(state, item), { item })) {
+          drawShop();
+          return;
+        }
+        save();
+        drawShop();
+        ui['close-shop'].focus({ preventScroll: true });
+        sound(462, 0.22);
+      });
+      text.append(name, info);
+      row.append(text, button);
+      return row;
+    }));
+    ui['buy-lamp'].textContent = 'Купить за ' + rules.lampPrice + ' ₽';
+    ui['buy-lamp'].disabled = state.credits < rules.lampPrice;
+    ui['shop-lamps'].textContent = state.lamps;
+    ui.transmit.hidden = state.won || !state.found.every(Boolean);
+  }
+
+  function directionTo(x, z) {
+    const dx = x - player.x;
+    const dz = z - player.z;
+    if (Math.hypot(dx, dz) < 0.6) return 'под тобой';
+    const bearing = Math.atan2(-dx, -dz) - yaw;
+    const relative = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+    if (Math.abs(relative) < Math.PI / 6) return 'впереди';
+    if (Math.abs(relative) > 5 * Math.PI / 6) return 'позади';
+    return relative > 0 ? 'слева' : 'справа';
+  }
+
+  let previousSignals = '';
+  function drawHud() {
+    const depth = Math.max(0, -player.y);
+    state.record = Math.max(state.record, depth);
+    ui.depth.textContent = formatDepth.format(depth);
+    const band = rules.bandAtDepth(depth);
+    const layerLabel = band.ores.map(index => rules.minerals[index].name).join(' · ');
+    ui.stratum.textContent = layerLabel;
+    ui.record.textContent = 'Рекорд ' + formatDepth.format(state.record) + ' м';
+    ui['lamps-count'].textContent = state.lamps;
+    ui.credits.textContent = state.credits;
+    ui.battery.max = rules.capacity(state, 'battery');
+    ui.battery.value = state.charge;
+    ui['charge-count'].textContent = state.charge + '/' + ui.battery.max;
+    ui['cargo-count'].textContent = rules.cargoCount(state) + '/' + rules.capacity(state, 'bag');
+    const tank = rules.jetpackStats(state).seconds;
+    ui['fuel-meter'].hidden = !tank;
+    if (tank) {
+      ui.fuel.max = tank;
+      ui.fuel.value = state.fuel;
+      ui['fuel-count'].textContent = Math.ceil(100 * state.fuel / tank) + '%';
+    }
+    ui['touch-jetpack'].disabled = !tank;
+    const signals = state.found.join(',');
+    if (signals !== previousSignals) {
+      previousSignals = signals;
+      ui.signals.replaceChildren(...rules.capsules.map(({name}, index) => {
+        const marker = document.createElement('span');
+        marker.className = state.found[index] ? 'signal-tag found' : 'signal-tag';
+        marker.textContent = name + (state.found[index] ? ' ✓' : '');
+        return marker;
+      }));
+    }
+    const next = rules.capsules.find((_, index) => !state.found[index]);
+    ui.objective.textContent = state.won ? 'Связь восстановлена' :
+      next ? 'Найти сигнальные капсулы' : 'Передать сигнал на станции';
+    ui.signal.textContent = next ? next.name + ' · ' + next.depth + '–' + (next.depth + 1) + ' м · ' +
+      directionTo(next.x + 0.5, next.z + 0.5) :
+      state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
+    ui.prompt.textContent = stationInReach() ? (touch ? 'Стойка магазина' : 'E · магазин') :
+      state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
+        depth > 0.3 && !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
+          'Темно · лампы продаются в магазине') :
+          depth < 0.2 && shopDistance() < 7 ? 'Снабжение · ' + Math.ceil(shopDistance()) + ' м · ' +
+            directionTo(rules.shop.counterX, rules.shop.counterZ) : '';
+    ui['touch-station'].disabled = !stationInReach();
+  }
+
+  const { bodySamples, bodyIntersects } = Soil;
+  function collides(x, y, z) {
+    const onPad = Math.abs(x - spawn.x) < 1.58 && Math.abs(z - spawn.z) < 1.15;
+    if (onPad && y < spawn.y - 0.005 && y + 1.66 > 0 && y > -0.12) return true;
+    if (Math.max(Math.abs(x), Math.abs(z)) > rules.edge && y < 0) return true;
+    if (Math.abs(x - rules.shop.x) < 0.68 && Math.abs(z - rules.shop.z) < 1.31 && y < 2.36 && y + 1.68 > 0) return true;
+    if (x > 13.95 && x < 18.30 && z > 1.50 && z < 7.90 && y < 3.2) return true;
+    return bodyIntersects(state.terrain, x, y, z);
+  }
+
+  function fitPosition(x, y, z) {
+    if (collides(x, y, z)) return false;
+    Object.assign(player, {x, y, z});
+    return true;
+  }
+
+  function rescueOverlap() {
+    if (!collides(player.x, player.y, player.z)) return;
+    for (const radius of [0.06, 0.14, 0.25, 0.42]) {
+      for (const lift of [0, 0.09, 0.22, -0.10]) {
+        for (const [x, z] of bodySamples) {
+          if (fitPosition(player.x + x * radius, player.y + lift, player.z + z * radius)) return;
+        }
+      }
+    }
+    if (Math.hypot(lastClear.x - player.x, lastClear.y - player.y, lastClear.z - player.z) < 0.75) {
+      fitPosition(lastClear.x, lastClear.y, lastClear.z);
+    }
+    player.vy = 0;
+  }
+
+  function stepAcross(dx, dz) {
+    const x = THREE.MathUtils.clamp(player.x + dx, -23, 23);
+    const z = THREE.MathUtils.clamp(player.z + dz, -23, 23);
+    if (fitPosition(x, player.y, z)) return;
+    if (player.grounded) {
+      for (const lift of [0.09, 0.18, 0.30]) {
+        if (collides(player.x, player.y + lift, player.z)) break;
+        if (fitPosition(x, player.y + lift, z)) return;
+      }
+    }
+    if (dx) fitPosition(x, player.y, player.z);
+    if (dz) fitPosition(player.x, player.y, z);
+  }
+
+  function gripNearby() {
+    if (player.y > 0.12) return false;
+    return [0.12, 0.7, 1.23].some(height => bodySamples.slice(1).some(([x, z]) =>
+      state.terrain.density(player.x + x * 0.57, player.y + height, player.z + z * 0.57) > 0.02));
+  }
+
+  function lift(dt) {
+    const jetpack = rules.jetpackStats(state);
+    const thrusting = jetpack.thrust > 0 && keys.has('Jetpack') && state.fuel > 0;
+    fieldEffects?.thrust(!muted && thrusting ? state.levels.jetpack : 0);
+    if (thrusting) {
+      player.vy = Math.min(jetpack.speed, player.vy + (jetpack.thrust - 16) * dt);
+      state.fuel = Math.max(0, state.fuel - dt);
+      climbGrace = 0;
+      return;
+    }
+    if (player.grounded && !keys.has('Jetpack')) state.fuel = Math.min(jetpack.seconds, state.fuel + dt * 2.6);
+    if (keys.has('Space')) {
+      if (gripNearby()) climbGrace = 0.34;
+      if (climbGrace > 0 && player.y < 0.28) {
+        player.vy = 2.0;
+        climbGrace -= dt;
+        return;
+      }
+      if (player.grounded) player.vy = 5.3;
+    } else {
+      climbGrace = 0;
+    }
+    player.vy = Math.max(-13, player.vy - 16 * dt);
+  }
+
+  function move(dt) {
+    rescueOverlap();
+    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const walk = Math.hypot(forward, strafe);
+    const speed = 3.55 * dt / Math.max(1, walk);
+    const dx = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
+    const dz = (-forward * Math.cos(yaw) - strafe * Math.sin(yaw)) * speed;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.052));
+    for (let i = 0; i < steps && walk; i++) stepAcross(dx / steps, dz / steps);
+    lift(dt);
+    const verticalSteps = Math.max(1, Math.ceil(Math.abs(player.vy * dt) / 0.055));
+    const dy = player.vy * dt / verticalSteps;
+    player.grounded = false;
+    for (let i = 0; i < verticalSteps; i++) {
+      if (!fitPosition(player.x, player.y + dy, player.z)) {
+        player.grounded = dy < 0;
+        player.vy = 0;
+        break;
+      }
+    }
+    if (!collides(player.x, player.y, player.z)) Object.assign(lastClear, player);
+    if (walk && player.grounded) stride += dt * 12;
+    if (keys.has('ArrowLeft')) yaw += dt * 1.65;
+    if (keys.has('ArrowRight')) yaw -= dt * 1.65;
+    if (keys.has('ArrowUp')) pitch += dt * 1.45;
+    if (keys.has('ArrowDown')) pitch -= dt * 1.45;
+    return walk;
+  }
+
+  function orient(bob = 0) {
+    pitch = THREE.MathUtils.clamp(pitch, -1.555, 1.555);
+    camera.rotation.set(pitch, yaw, 0);
+    camera.position.set(player.x, player.y + 1.54 + bob, player.z);
+  }
+
+  const aimProbe = new THREE.Vector3();
+  function aim(pickMinerals = true) {
+    camera.getWorldDirection(ray);
+    const start = camera.position;
+    const { density, bedrock } = state.terrain;
+    const range = 4.65;
+    let previous = 0;
+    for (let distance = 0.04; distance <= range; distance += 0.045) {
+      aimProbe.copy(start).addScaledVector(ray, distance);
+      if (density(aimProbe.x, aimProbe.y, aimProbe.z) <= 0) {
+        previous = distance;
+        continue;
+      }
+      let low = previous;
+      let high = distance;
+      for (let i = 0; i < 6; i++) {
+        const half = (low + high) / 2;
+        aimProbe.copy(start).addScaledVector(ray, half);
+        if (density(aimProbe.x, aimProbe.y, aimProbe.z) > 0) high = half;
+        else low = half;
+      }
+      const deposit = pickMinerals ? world.aimDeposit(start, ray, low) : null;
+      if (deposit) return deposit;
+      const point = start.clone().addScaledVector(ray, high);
+      const {x, y, z} = point;
+      const e = 0.07;
+      const normal = new THREE.Vector3(density(x-e,y,z) - density(x+e,y,z),
+        density(x,y-e,z) - density(x,y+e,z), density(x,y,z-e) - density(x,y,z+e)).normalize();
+      if (!normal.lengthSq()) normal.copy(ray).negate();
+      return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : 1 };
+    }
+    return pickMinerals ? world.aimDeposit(start, ray, range) : null;
+  }
+
+  function label(target) {
+    if (!target) return '';
+    if (target.deposit) {
+      const { mineral, capsule, treasure } = target.deposit;
+      if (treasure !== undefined) return rules.treasures[treasure].name;
+      return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
+    }
+    return target.kind === 2 ? 'Несущая порода' : 'Порода';
+  }
+
+  async function dig(target) {
+    if (!target || digPending) return;
+    let result;
+    if (Coop.room) {
+      digPending = true;
+      result = await roomAction('dig',{depositId:target.deposit?.id});
+      digPending = false;
+      if (!result) return;
+    } else result = rules.excavate(state, target);
+    const messages = { solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+      full: 'Рюкзак полон · сдай образцы на станции' };
+    if (messages[result.status]) {
+      notify(messages[result.status]);
+      return;
+    }
+    if (!['dug','ore','treasure','capsule'].includes(result.status)) return;
+    if (!Coop.room) {
+      if (result.area) world.updateGround(state.terrain, result.area);
+      if (target.deposit) world.collectDeposit(target.deposit);
+    }
+    const position = result.point ? new THREE.Vector3().copy(result.point) : target.point;
+    world.burst(position);
+    kick = 1;
+    if (!muted && audio?.state === 'running') {
+      if (result.status === 'dug') fieldEffects?.dig();
+      else fieldEffects?.pick(result.status !== 'ore' || result.index >= 2);
+    }
+    if (result.status === 'ore') {
+      notify('+1 · ' + rules.minerals[result.index].name);
+    }
+    if (result.status === 'treasure') {
+      const find = rules.treasures[result.index];
+      notify(find.name + ' · ' + find.value + ' ₽ в магазине');
+    }
+    if (result.status === 'capsule') {
+      notify('Найдена капсула «' + rules.capsules[result.index].name + '»');
+    }
+    drawHud();
+    save();
+  }
+
+  async function installLamp() {
+    if (!state.lamps) {
+      notify('Купи лампу на станции');
+      return;
+    }
+    const hit = aim(false);
+    if (!hit?.normal || hit.point.y >= 0) {
+      notify('Наведи прицел на стенку или дно шахты');
+      return;
+    }
+    if (Coop.room) {
+      const result = await roomAction('lamp');
+      if (result?.status === 'ok') {
+        sound(340, 0.2);
+        notify('Лампа установлена');
+      } else if (result) notify('Выбери другое место для лампы');
+      return;
+    }
+    const position = hit.point.clone().addScaledVector(hit.normal, 0.23);
+    if (state.terrain.density(position.x, position.y, position.z) > 0) {
+      position.copy(hit.point).addScaledVector(hit.direction, -0.18);
+    }
+    if (!rules.mountLamp(state, position)) {
+      notify('Выбери другое место для лампы');
+      return;
+    }
+    world.addLamp(position);
+    sound(340, 0.2);
+    notify('Лампа установлена');
+    drawHud();
+    save();
+  }
+
+  function startDigging() {
+    digging = true;
+    digRequested = true;
+  }
+
+  function swingAt(now) {
+    if (swing && now >= swing.ends) {
+      if (digPending) return 1;
+      swing = null;
+      dig(target);
+    }
+    if (!swing && (digging || digRequested) && target && (!Coop.room || coopOnline)) {
+      digRequested = false;
+      swing = { start: now, ends: now + rules.shovelTime(state) * 1000 };
+    }
+    if (!target) digRequested = false;
+    return swing ? (now - swing.start) / (swing.ends - swing.start) : 0;
+  }
+
+  function updateDetector(now) {
+    const signal = rules.detectTreasure(state, camera.position, ray);
+    if (!signal) lastDetectorPing = -Infinity;
+    if (signal && !muted && audio?.state === 'running' &&
+      now - lastDetectorPing >= rules.detectorInterval(signal.distance) * 1000) {
+      fieldEffects?.detectorPing(signal.strength);
+      lastDetectorPing = now;
+    }
+    return signal;
+  }
+
+  function tick(now) {
+    const dt = Math.min(0.045, (now - previousTime) / 1000);
+    previousTime = now;
+    let sway = 0;
+    let progress = 0;
+    let targetLit = false;
+    let detector = null;
+    if (screen === 'intro') {
+      camera.position.set(-7.9, 3.45, 9.6);
+      camera.rotation.set(-0.15, -0.92, 0);
+    }
+    if (screen === 'play') {
+      const walking = move(dt);
+
+      sway = walking && player.grounded ? Math.sin(stride) : 0;
+      orient(sway * 0.027);
+      if (Coop.room) Coop.pose(positionForRoom());
+      target = aim();
+      detector = updateDetector(now);
+      progress = swingAt(now);
+      targetLit = !!target && world.isLit(target.point);
+      ui.target.textContent = targetLit ? label(target) : '';
+      ui.cut.hidden = !swing;
+      if (swing) ui.cut.firstElementChild.style.width = progress * 100 + '%';
+      ui.notice.hidden = now > noticeUntil;
+      if (now - lastHud >= 100) {
+        drawHud();
+        lastHud = now;
+        const previous = state.position;
+        if (now - lastSaved > 1200 && (!previous ||
+          Math.hypot(player.x - previous.x, player.y - previous.y, player.z - previous.z) > 0.10)) save();
+      }
+    }
+    kick = Math.max(0, kick - dt * 7);
+    world.render({ dt, progress, targetLit, detector, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
+    requestAnimationFrame(tick);
+  }
+
+  ui.play.addEventListener('click', begin);
+  ui.resume.addEventListener('click', begin);
+  ui['close-shop'].addEventListener('click', begin);
+  ui['close-bag'].addEventListener('click', begin);
+  ui['open-bag'].addEventListener('click', openBag);
+  function bindShopButton(id, type, local, tone) {
+    ui[id].addEventListener('click', async () => {
+      ui[id].disabled = true;
+      if (await purchase(type,local)) {
+        save();
+        sound(tone,0.2);
+      }
+      drawShop();
+    });
+  }
+
+  bindShopButton('recharge','recharge',() => rules.recharge(state,true),395);
+  bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state),454);
+  bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0,440);
+  bindShopButton('sell','sell',() => rules.exchange(state)>0,440);
+
+  ui.continue.addEventListener('click', begin);
+  ui.sound.addEventListener('click', () => {
+    muted = !muted;
+    ui.sound.setAttribute('aria-pressed', String(muted));
+    ui.sound.textContent = muted ? 'Звук выключен' : 'Звук включён';
+    if (!muted) initAudio();
+    else fieldEffects?.thrust(0);
+  });
+
+  ui.transmit.addEventListener('click', async () => {
+    if (state.won || !state.found.every(Boolean)) return;
+    if (!await purchase('transmit', () => true)) return;
+    state.won = true;
+    save();
+    ui['ending-stats'].textContent = 'Максимальная глубина · ' + formatDepth.format(state.record) + ' м';
+    show('ending');
+    sound(530, 0.6);
+  });
+  ui.reset.addEventListener('click', () => {
+    ui['reset-confirm'].hidden = false;
+    ui['reset-no'].focus();
+  });
+  ui['reset-no'].addEventListener('click', () => {
+    ui['reset-confirm'].hidden = true;
+    ui.reset.focus();
+  });
+  ui['reset-yes'].addEventListener('click', () => {
+    state = rules.createGame(state.seed);
+    world.updateGround(state.terrain);
+    world.setLamps(state.placedLamps);
+    ui['reset-confirm'].hidden = true;
+    ui.play.textContent = 'Начать раскопки';
+    target = null;
+    noticeUntil = 0;
+    Object.assign(player, spawn, { vy: 0, grounded: false });
+    Object.assign(lastClear, spawn);
+    yaw = 0;
+    pitch = -0.385;
+    climbGrace = 0;
+    save();
+    show('intro');
+    ui.play.focus();
+  });
+
+  const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  document.addEventListener('keydown', event => {
+    if (event.code === 'Tab' && !event.repeat && (screen === 'play' || screen === 'inventory')) {
+      event.preventDefault();
+      if (screen === 'play') openBag();
+      else begin();
+      return;
+    }
+    if (event.code === 'Escape') {
+      if (screen === 'play') show('pause');
+      else if (screen === 'shop' || screen === 'inventory') show('pause');
+      return;
+    }
+    if (screen !== 'play') return;
+    const code = event.code;
+    if (movement.has(code)) {
+      event.preventDefault();
+      keys.add(code);
+    }
+    if (event.repeat) return;
+    if (code === 'KeyE') openStation();
+    if (code === 'KeyR') notify('Выбирайся по стенке с Space или на ранце с Shift');
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      keys.add('Jetpack');
+      if (!rules.jetpackStats(state).thrust) notify('Реактивный ранец продаётся в магазине');
+    }
+    if (code === 'KeyL') installLamp();
+    if (code === 'KeyF') startDigging();
+  });
+  document.addEventListener('keyup', event => {
+    keys.delete(event.code);
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') keys.delete('Jetpack');
+    if (event.code === 'KeyF') digging = false;
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === ui.view) {
+      if (screen !== 'play') document.exitPointerLock();
+    } else if (lockWanted && screen === 'play') {
+      show('pause');
+    }
+  });
+  document.addEventListener('pointerlockerror', () => { lockWanted = false; });
+  window.addEventListener('blur', () => {
+    if (screen === 'play') show('pause');
+  });
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      save();
+      if (screen === 'play') show('pause');
+    }
+  });
+
+  ui.view.addEventListener('contextmenu', event => event.preventDefault());
+  ui.view.addEventListener('pointerdown', event => {
+    if (screen !== 'play') return;
+    if (event.pointerType === 'touch' || (event.button === 2 && document.pointerLockElement !== ui.view)) {
+      mouseDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      ui.view.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (event.button === 0 && event.pointerType !== 'touch') startDigging();
+  });
+  document.addEventListener('pointermove', event => {
+    if (screen !== 'play') return;
+    if (document.pointerLockElement === ui.view) {
+      yaw -= event.movementX * 0.0028;
+      pitch -= event.movementY * 0.0028;
+    } else if (event.pointerId === mouseDrag?.id) {
+      yaw -= (event.clientX - mouseDrag.x) * 0.004;
+      pitch -= (event.clientY - mouseDrag.y) * 0.004;
+      mouseDrag.x = event.clientX;
+      mouseDrag.y = event.clientY;
+    }
+  });
+  function release(event) {
+    if (event.pointerId === mouseDrag?.id) mouseDrag = null;
+    if (event.pointerType !== 'touch' && event.button === 0) digging = false;
+  }
+  document.addEventListener('pointerup', release);
+  document.addEventListener('pointercancel', release);
+
+  function touchHold(button, start, stop) {
+    button.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      start();
+    });
+    button.addEventListener('lostpointercapture', stop);
+  }
+  for (const button of document.querySelectorAll('[data-key]')) {
+    touchHold(button, () => keys.add(button.dataset.key), () => keys.delete(button.dataset.key));
+  }
+  touchHold(ui['touch-dig'], startDigging, () => { digging = false; });
+  ui['touch-station'].addEventListener('click', openStation);
+  ui['touch-lamp'].addEventListener('click', installLamp);
+  touchHold(ui['touch-jetpack'], () => keys.add('Jetpack'), () => keys.delete('Jetpack'));
+  ui['touch-pause'].addEventListener('click', () => show('pause'));
+
+  if (Coop.room) {
+    ui.play.textContent = 'Войти в шахту';
+    ui.play.disabled = true;
+    ui.reset.hidden = true;
+    ui['copy-invite'].hidden = false;
+    ui['pause-invite'].hidden = false;
+    ui['coop-status'].hidden = false;
+    ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
+    ui['pause'].querySelector('p').textContent = 'Отправь приглашение, чтобы друзья вошли в эту шахту.';
+    Coop.connect(roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing);
+  } else if (Coop.enabled) {
+    ui['create-room'].hidden = false;
+    ui['create-room'].addEventListener('click', async () => {
+      ui['create-room'].disabled = true;
+      try {
+        await Coop.create();
+      } catch (error) {
+        ui['coop-status'].hidden = false;
+        ui['coop-status'].textContent = error.message;
+        ui['create-room'].disabled = false;
+      }
+    });
+  }
+  async function copyRoom(status) {
+    status.hidden = false;
+    try {
+      await navigator.clipboard.writeText(location.href);
+      status.textContent = 'Ссылка скопирована';
+    } catch {
+      status.textContent = location.href;
+    }
+  }
+  ui['copy-invite'].addEventListener('click', () => copyRoom(ui['coop-status']));
+  ui['pause-invite'].addEventListener('click', () => copyRoom(ui['pause-link']));
+
+  requestAnimationFrame(tick);
+})();

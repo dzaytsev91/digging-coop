@@ -1,0 +1,4 @@
+node_modules/
+dist/
+.coop-state.json
+.coop-state.json.tmp

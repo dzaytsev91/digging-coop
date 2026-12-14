@@ -1,0 +1,339 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {WebSocketServer, WebSocket} = require('ws');
+const {files: assets} = require('./web-assets.cjs');
+const rules = require('./logic.js');
+
+const contents = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8' };
+const spawn = { x: 0.5, y: 0.14, z: 4.7, yaw: 0, pitch: -0.385, vy: 0, fuel: 0 };
+
+function json(response, status, value) {
+  response.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Connection':'close'});
+  response.end(JSON.stringify(value));
+}
+
+function poseOf(value) {
+  if (!value || !['x','y','z','yaw','pitch'].every(key => Number.isFinite(value[key]))) return null;
+  if (Math.abs(value.x) > 24 || Math.abs(value.z) > 24 || value.y < -114 || value.y > 230 ||
+      Math.abs(value.yaw) > 10000 || Math.abs(value.pitch) > 1.57) return null;
+  return {x:value.x,y:value.y,z:value.z,yaw:value.yaw,pitch:value.pitch,
+    vy:Number.isFinite(value.vy) ? Math.min(13,Math.max(-13,value.vy)) : 0};
+}
+
+function aim(terrain, pose, depositId) {
+  const cp = Math.cos(pose.pitch);
+  const direction = {x:-Math.sin(pose.yaw)*cp,y:Math.sin(pose.pitch),z:-Math.cos(pose.yaw)*cp};
+  const origin = {x:pose.x,y:pose.y+1.54,z:pose.z};
+  function at(distance) {
+    return {x:origin.x+direction.x*distance,y:origin.y+direction.y*distance,z:origin.z+direction.z*distance};
+  }
+  let ground = null;
+  let distance = 4.7;
+  for (let d=0.05; d<=4.7; d+=0.038) {
+    const point = at(d);
+    if (terrain.density(point.x,point.y,point.z) <= 0) continue;
+    let low = d-0.038, high = d;
+    for (let i=0;i<5;i++) {
+      const mid = (low+high)/2, probe = at(mid);
+      if (terrain.density(probe.x,probe.y,probe.z)>0) high = mid;
+      else low = mid;
+    }
+    distance = high;
+    ground = at(high);
+    break;
+  }
+  if (Number.isInteger(depositId)) {
+    const deposit = terrain.nearby({xMin:origin.x-5,xMax:origin.x+5,yMin:origin.y-5,yMax:origin.y+5,
+      zMin:origin.z-5,zMax:origin.z+5}).find(ore => ore.id === depositId);
+    if (!deposit || !terrain.isExposed(deposit)) return null;
+    const dx = deposit.x-origin.x, dy = deposit.y-origin.y, dz = deposit.z-origin.z;
+    const t = dx*direction.x+dy*direction.y+dz*direction.z;
+    const deviation = Math.sqrt(Math.max(0,dx*dx+dy*dy+dz*dz-t*t));
+    if (t <= 0 || deviation > deposit.radius*1.28 || t > distance + deposit.radius) return null;
+    return {deposit,point:at(Math.max(0.1,t-deposit.radius*0.55)),direction};
+  }
+  return ground ? {point:ground,direction} : null;
+}
+
+function createCoopServer({dataFile, allowedOrigins = []} = {}) {
+  const rooms = new Map();
+  let saveTimer, dirty = false;
+  let writing = Promise.resolve();
+  function roomFrom(seed, saved = {}) {
+    const shared = rules.restore(saved.shared ?? {version:7,seed,charge:48});
+    const room = {shared, players:new Map(), revision:saved.revision ?? 0,rosterDirty:true};
+    for (const [token,entry] of saved.members ?? []) {
+      room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
+        pose:entry.pose,seen:0,lastDig:0});
+    }
+    return room;
+  }
+  if (dataFile && fs.existsSync(dataFile)) {
+    for (const [id,saved] of JSON.parse(fs.readFileSync(dataFile,'utf8'))) {
+      rooms.set(id,roomFrom(saved.shared.seed,saved));
+    }
+  }
+  const playerState = player => {
+    const {terrain,placedLamps,found,won,...progress} = player.state;
+    return {...progress,id:player.id,name:player.name};
+  };
+
+  function flush() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!dataFile || !dirty) return writing;
+    dirty = false;
+    const data = [...rooms].map(([id,room]) => [id, {
+      shared:rules.serialize(room.shared),revision:room.revision,
+      members:[...room.players].map(([token,player]) => [token, {
+        id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
+      }]),
+    }]);
+    const encoded = JSON.stringify(data);
+    writing = writing.then(async () => {
+      await fs.promises.writeFile(dataFile+'.tmp',encoded,{mode:0o600});
+      await fs.promises.rename(dataFile+'.tmp',dataFile);
+    }).catch(error => console.error('Could not save co-op sessions:', error.message));
+    return writing;
+  }
+
+  function persist() {
+    if (!dataFile) return;
+    dirty = true;
+    if (!saveTimer) saveTimer = setTimeout(flush,1500).unref();
+  }
+
+  function roster(room) {
+    return [...room.players.values()].filter(player => player.socket?.readyState === WebSocket.OPEN)
+      .map(player => ({...player.pose,id:player.id,name:player.name,record:player.state.record}));
+  }
+
+  function send(socket, value) {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (socket.bufferedAmount > 512 * 1024) {
+      socket.terminate();
+      return;
+    }
+    socket.send(JSON.stringify(value));
+  }
+
+  function broadcast(room, value) {
+    for (const player of room.players.values()) send(player.socket,value);
+  }
+
+  function snapshot(room) {
+    const {shared} = room;
+    return { revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
+      collected:[...shared.terrain.collected], lamps:shared.placedLamps, found:shared.found,
+      won:shared.won, players:roster(room) };
+  }
+
+  function edit(room,change) {
+    room.revision++;
+    broadcast(room,{type:'change',change:{...change,revision:room.revision}});
+    persist();
+  }
+
+  function updatePose(room, player, bodyValue) {
+    const pose = poseOf(bodyValue);
+    if (!pose) return false;
+    const previous = player.pose;
+    const moved = ['x','y','z','yaw','pitch','vy'].some(key => Math.abs(previous[key]-pose[key]) > 0.0001);
+    player.pose = pose;
+    player.state.position = pose;
+    player.state.record = Math.max(player.state.record,-pose.y);
+    const tank = rules.jetpackStats(player.state).seconds;
+    const fuel = Number.isFinite(bodyValue.fuel) ? Math.max(0,Math.min(tank,bodyValue.fuel)) : player.state.fuel;
+    if (moved || Math.abs(fuel-player.state.fuel)>0.01) {
+      room.rosterDirty = true;
+      persist();
+    }
+    player.state.fuel = fuel;
+    return true;
+  }
+
+  function act(room, player, action) {
+    const state = player.state;
+    const shared = room.shared;
+    if (action.pose && !updatePose(room,player,action.pose)) return {status:'position'};
+    if (action.type === 'dig') {
+      const now = Date.now();
+      if (now - player.lastDig < rules.shovelTime(state)*1000 - 120) return {status:'waiting'};
+      const target = aim(shared.terrain,player.pose,action.depositId);
+      if (!target) return {status:'empty'};
+      player.lastDig = now;
+      state.found = shared.found;
+      const result = rules.excavate(state,target);
+      if (result.area) edit(room,{cut:shared.terrain.cuts.at(-1)});
+      if (target.deposit && shared.terrain.collected.has(target.deposit.id) &&
+          ['ore','capsule','treasure'].includes(result.status)) {
+        edit(room,{collected:target.deposit.id,found:shared.found});
+      }
+      return {...result,point:target.point};
+    }
+    if (action.type === 'lamp') {
+      const target = aim(shared.terrain,player.pose);
+      if (!target || target.point.y >= 0) return {status:'position'};
+      const point = {x:target.point.x-target.direction.x*0.26,y:target.point.y-target.direction.y*0.26,
+        z:target.point.z-target.direction.z*0.26};
+      state.placedLamps = shared.placedLamps;
+      if (!rules.mountLamp(state,point)) return {status:'lamp'};
+      edit(room,{lamp:point});
+      return {status:'ok'};
+    }
+    const {x,y,z} = player.pose;
+    if (y < -0.20 || y > 1.0 || x > rules.shop.x - 0.3 ||
+      Math.hypot(x-rules.shop.counterX,z-rules.shop.counterZ)>1.65) return {status:'shop'};
+    let changed = false;
+    switch (action.type) {
+      case 'sell': changed = rules.exchange(state)>0; break;
+      case 'sell-treasures': changed = rules.exchangeTreasures(state)>0; break;
+      case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item); break;
+      case 'buy-lamp': changed = rules.buyLamp(state); break;
+      case 'recharge': changed = rules.recharge(state,true); break;
+      case 'transmit':
+        if (shared.found.every(Boolean) && !shared.won) {
+          shared.won = changed = true;
+          edit(room,{won:true});
+        }
+        break;
+    }
+    if (changed) persist();
+    return {status:changed ? 'ok' : 'unavailable'};
+  }
+
+  const staticCache = new Map();
+  const server = http.createServer((request,response) => {
+    const url = new URL(request.url,'http://localhost');
+    const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    if (!['GET','HEAD'].includes(request.method) || !assets.has(file)) return json(response,404,{error:'Не найдено'});
+    try {
+      if (!staticCache.has(file)) staticCache.set(file,fs.readFileSync(path.join(__dirname,file)));
+      const asset = staticCache.get(file);
+      response.writeHead(200,{'Content-Type':contents[path.extname(file)] ?? 'text/plain',
+        'Content-Length':asset.length,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
+      response.end(request.method === 'HEAD' ? undefined : asset);
+    } catch {
+      json(response,404,{error:'Не найдено'});
+    }
+  });
+
+  const hub = new WebSocketServer({noServer:true,maxPayload:4096,perMessageDeflate:false});
+  server.on('upgrade',(request,socket,head) => {
+    socket.on('error', () => socket.destroy());
+    let permitted = false;
+    try {
+      const origin = new URL(request.headers.origin);
+      permitted = ['https:','http:'].includes(origin.protocol) &&
+        (origin.host === request.headers.host || allowedOrigins.includes(origin.origin));
+    } catch {}
+    const status = request.url !== '/ws' ? '404 Not Found' : !permitted ? '403 Forbidden' :
+      hub.clients.size >= 225 ? '503 Service Unavailable' : null;
+    if (status) return socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\n\r\n');
+    hub.handleUpgrade(request,socket,head,connection => hub.emit('connection',connection));
+  });
+
+  hub.on('connection',socket => {
+    let room, player, created = false;
+    let budgetAt = Date.now(), messages = 0;
+    const deadline = setTimeout(() => socket.close(1008,'Join required'),12000).unref();
+    socket.alive = true;
+    socket.on('pong',() => { socket.alive = true; });
+    socket.on('error',() => socket.terminate());
+    socket.on('close',() => {
+      clearTimeout(deadline);
+      if (player?.socket === socket) {
+        player.socket = null;
+        room.rosterDirty = true;
+        persist();
+      }
+    });
+
+    socket.on('message',(data,binary) => {
+      if (binary) return socket.close(1003,'JSON only');
+      const now = Date.now();
+      if (now-budgetAt > 1000) { budgetAt = now; messages = 0; }
+      if (++messages > 90) return socket.close(1008,'Too many messages');
+      let message;
+      try { message = JSON.parse(data); } catch { return socket.close(1007,'Invalid JSON'); }
+      if (!message || typeof message !== 'object') return socket.close(1007,'Invalid message');
+      const error = (text) => send(socket,{type:'error',error:text});
+      if (message.type === 'ping' && Number.isSafeInteger(message.id)) {
+        return send(socket,{type:'pong',id:message.id});
+      }
+      if (!player && !created && message.type === 'create') {
+        if (rooms.size >= 24) return error('Достигнут предел комнат');
+        const id = crypto.randomBytes(10).toString('hex');
+        rooms.set(id,roomFrom(crypto.randomInt(2**30)));
+        created = true;
+        persist();
+        return send(socket,{type:'created',id});
+      }
+      if (!player && message.type === 'join') {
+        room = rooms.get(message.room);
+        if (!room) return error('Комната не найдена');
+        let token = message.token;
+        player = room.players.get(token);
+        if (!player) {
+          if (room.players.size >= 8) return error('Комната заполнена');
+          token = crypto.randomBytes(20).toString('hex');
+          player = {id:crypto.randomBytes(5).toString('hex'),name:'Игрок '+(room.players.size+1),
+            state:rules.createGame(room.shared.seed,room.shared.terrain),pose:{...spawn},lastDig:0};
+          room.players.set(token,player);
+          persist();
+        }
+        player.socket?.close(4000,'Session continued in another tab');
+        player.socket = socket;
+        room.rosterDirty = true;
+        clearTimeout(deadline);
+        return send(socket,{type:'joined',token,player:playerState(player),snapshot:snapshot(room)});
+      }
+      if (!player || player.socket !== socket) return error('Войди в комнату');
+      if (message.type === 'pose') return updatePose(room,player,message.pose);
+      if (message.type === 'action' && Number.isSafeInteger(message.id) && message.action?.type) {
+        const result = act(room,player,message.action);
+        return send(socket,{type:'result',id:message.id,result,player:playerState(player)});
+      }
+    });
+  });
+  const updates = setInterval(() => {
+    for (const room of rooms.values()) {
+      if (!room.rosterDirty) continue;
+      room.rosterDirty = false;
+      broadcast(room,{type:'players',players:roster(room)});
+    }
+  },50).unref();
+  const heartbeat = setInterval(() => {
+    for (const socket of hub.clients) {
+      if (!socket.alive) socket.terminate();
+      else {
+        socket.alive = false;
+        socket.ping();
+      }
+    }
+  },20000).unref();
+  server.on('close',() => {clearInterval(updates);clearInterval(heartbeat);hub.close();});
+  server.shutdown = async () => {
+    for (const socket of hub.clients) socket.terminate();
+    await new Promise(resolve => server.close(resolve));
+    await flush();
+  };
+  return server;
+}
+
+if (require.main === module) {
+  const dataFile = process.env.COOP_DATA_FILE ?? path.join(__dirname,'.coop-state.json');
+  const port = Number(process.env.COOP_PORT ?? 8762);
+  const allowedOrigins = (process.env.COOP_ALLOWED_ORIGINS ?? '').split(',').map(origin=>origin.trim()).filter(Boolean);
+  const host = process.env.COOP_HOST ?? '127.0.0.1';
+  const server = createCoopServer({dataFile,allowedOrigins});
+  server.listen(port,host,()=>console.log('Глубинный сигнал · http://'+host+':'+port));
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => server.shutdown().catch(console.error));
+}
+
+module.exports = { createCoopServer };

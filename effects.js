@@ -1,0 +1,96 @@
+'use strict';
+
+function makeFieldEffects(context) {
+  function fromRecording(encoded) {
+    const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+    const data = new DataView(bytes.buffer);
+    const buffer = context.createBuffer(1, bytes.length / 2, FieldSamples.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = data.getInt16(i * 2, true) / 32768;
+    return buffer;
+  }
+
+  const shovels = FieldSamples.dig.map(fromRecording);
+  const stone = fromRecording(FieldSamples.pick);
+
+  function play(buffer, gainValue, pitch = 1) {
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = pitch * (0.95 + Math.random() * 0.1);
+    gain.gain.value = gainValue;
+    source.connect(gain).connect(context.destination);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
+  const loop = context.createBuffer(1, Math.round(context.sampleRate * 1.6), context.sampleRate);
+  const samples = loop.getChannelData(0);
+  let seed = 1216437;
+  let bass = 0;
+  let air = 0;
+  for (let i = 0; i < samples.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const white = seed / 2147483648 - 1;
+    bass += (white - bass) * 0.025;
+    air += (white - air) * 0.31;
+    const t = i / context.sampleRate;
+    const rumble = Math.sin(t * Math.PI * 2 * 53) * 0.09 + Math.sin(t * Math.PI * 2 * 86) * 0.037;
+    samples[i] = (bass * 1.05 + air * 0.30 + rumble) * (0.82 + Math.sin(t * 41) * 0.12 + Math.sin(t * 65) * 0.06);
+  }
+  const fade = Math.round(context.sampleRate * 0.025);
+  for (let i = 0; i < fade; i++) {
+    // Match the slopes at the seam of the loop to prevent a periodic click.
+    const blend = i / fade;
+    samples[i] *= blend;
+    samples[samples.length - 1 - i] *= blend;
+  }
+
+  let engine;
+  let engineVolume;
+  let power = 0;
+  function thrust(level) {
+    if (level === power) return;
+    power = level;
+    if (!engine && power) {
+      engine = context.createBufferSource();
+      engine.buffer = loop;
+      engine.loop = true;
+      engineVolume = context.createGain();
+      engineVolume.gain.value = 0;
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1700;
+      engine.connect(filter).connect(engineVolume).connect(context.destination);
+      engine.start();
+    }
+    if (!engine) return;
+    const now = context.currentTime;
+    engine.playbackRate.setTargetAtTime(0.82 + level * 0.12, now, 0.07);
+    engineVolume.gain.setTargetAtTime(power ? 0.24 + 0.075 * level : 0, now, power ? 0.065 : 0.05);
+  }
+
+  function detectorPing(strength) {
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const now = context.currentTime;
+    tone.type = 'sine';
+    tone.frequency.value = 540 + strength * 2.2;
+    volume.gain.setValueAtTime(0.001, now);
+    volume.gain.linearRampToValueAtTime(0.085 * (0.65 + strength / 280), now + 0.014);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.104);
+    tone.connect(volume).connect(context.destination);
+    tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+    tone.start(now);
+    tone.stop(now + 0.11);
+  }
+
+  return {
+    dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
+    pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
+    thrust, detectorPing,
+  };
+}
