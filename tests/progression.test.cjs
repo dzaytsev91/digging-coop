@@ -19,7 +19,7 @@ test('a rich player cannot max out gear before reaching the deepest mineral band
 })
 
 test('the metal detector pings faster as the distance decreases', () => {
-  assert.ok(game.detectorInterval(7) > game.detectorInterval(4))
-  assert.ok(game.detectorInterval(4) > game.detectorInterval(1))
+  assert.ok(game.detectorInterval(3.9) > game.detectorInterval(2.5))
+  assert.ok(game.detectorInterval(2.5) > game.detectorInterval(1))
   assert.ok(game.detectorInterval(0) >= 0.1)
 })

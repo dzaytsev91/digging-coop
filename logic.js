@@ -46,10 +46,11 @@ const Excavation = (() => {
 
   const treasureValue = state => state.treasureCargo.reduce((sum, amount, index) => sum + amount * treasures[index].value, 0);
 
+  const detectorRange = 4;
+
   function detectTreasure(state, origin, aim) {
-    const range = 7.5;
     let nearest = null;
-    let distance = range;
+    let distance = detectorRange;
     for (const find of state.terrain.treasures) {
       if (state.terrain.collected.has(find.id)) continue;
       const measured = Math.hypot(find.x - origin.x, find.y - origin.y, find.z - origin.z);
@@ -61,15 +62,15 @@ const Excavation = (() => {
     const dx = nearest.x - origin.x, dy = nearest.y - origin.y, dz = nearest.z - origin.z;
     const facing = distance > 0.001 ? (dx * aim.x + dy * aim.y + dz * aim.z) / distance : 1;
     const aimStrength = Math.max(0, Math.min(1, (facing + 0.15) / 1.15));
-    const closeness = 1 - distance / range;
+    const closeness = 1 - distance / detectorRange;
     const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
-    const distanceBand = distance <= 2 ? 2 : distance <= 5 ? 1 : 0;
+    const distanceBand = distance <= 2 ? 2 : distance <= 3 ? 1 : 0;
     const aimBand = facing >= Math.cos(Math.PI / 12) ? 2 : facing >= Math.SQRT1_2 ? 1 : 0;
     return { distance, strength, facing, dx, dy, dz, distanceBand, aimBand };
   }
 
   function detectorInterval(distance) {
-    return 0.16 + 0.94 * (Math.max(0, Math.min(7.5, distance)) / 7.5) ** 1.08;
+    return 0.16 + 0.94 * (Math.max(0, Math.min(detectorRange, distance)) / detectorRange) ** 1.08;
   }
 
   function excavate(state, target) {

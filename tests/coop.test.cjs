@@ -2,6 +2,9 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const { WebSocket } = require('ws')
 const { createCoopServer } = require('../coop-server.cjs')
+const { mkdtemp, writeFile, rm } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
 
 function connect(url, origin) {
   const socket = new WebSocket(url, {origin})
@@ -73,5 +76,81 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
   } finally {
     for (const client of clients) client.socket.terminate()
     await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('silent clients disappear from the roster and can resume again with their token', async () => {
+  const server = createCoopServer({idleMs:220})
+  const clients = []
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const origin = 'http://127.0.0.1:'+server.address().port
+  const open = async () => {
+    const client = connect(origin.replace('http:','ws:')+'/ws',origin)
+    clients.push(client)
+    await client.open
+    return client
+  }
+  let pulse
+  try {
+    const one = await open()
+    one.send({type:'create'})
+    const {id} = await one.next('created')
+    one.send({type:'join',room:id})
+    const first = await one.next('joined')
+    pulse = setInterval(() => one.send({type:'ping',id:1}),40)
+    const two = await open()
+    two.send({type:'join',room:id})
+    const second = await two.next('joined')
+    assert.ok(second.snapshot.players.some(player => player.id === first.player.id))
+    await new Promise(resolve => two.socket.once('close',resolve))
+    let remaining
+    do { remaining = (await one.next('players')).players } while (remaining.some(player => player.id === second.player.id))
+    assert.deepEqual(remaining.map(player => player.id),[first.player.id])
+    const reconnected = await open()
+    reconnected.send({type:'join',room:id,token:second.token})
+    assert.equal((await reconnected.next('joined')).player.id,second.player.id)
+  } finally {
+    clearInterval(pulse)
+    for (const client of clients) client.socket.terminate()
+    await server.shutdown()
+  }
+})
+
+test('SQLite imports older rooms and keeps excavation and private history after a restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(),'depth-history-'))
+  const dataFile = join(directory,'rooms.json')
+  const id = 'a'.repeat(20)
+  await writeFile(dataFile,JSON.stringify([[id,{shared:{version:7,seed:42}}]]))
+  let server, client, token, playerId
+  const start = async () => {
+    server = createCoopServer({dataFile})
+    await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+    const origin = 'http://127.0.0.1:'+server.address().port
+    client = connect(origin.replace('http:','ws:')+'/ws',origin)
+    await client.open
+  }
+  try {
+    await start()
+    client.send({type:'join',room:id})
+    const joined = await client.next('joined')
+    token = joined.token
+    playerId = joined.player.id
+    client.send({type:'action',id:1,action:{type:'dig',pose:{x:0.5,y:0.14,z:2,yaw:0,pitch:-0.8}}})
+    assert.equal((await client.next('result')).result.status,'dug')
+    await server.shutdown()
+    server = undefined
+    await start()
+    client.send({type:'history',sessions:[{id,token:'incorrect'}]})
+    assert.deepEqual((await client.next('history')).rooms,[])
+    client.send({type:'history',sessions:[{id,token}]})
+    assert.deepEqual((await client.next('history')).rooms.map(room => [room.id,room.cuts]),[[id,1]])
+    client.send({type:'join',room:id,token})
+    const restored = await client.next('joined')
+    assert.equal(restored.player.id,playerId)
+    assert.equal(restored.player.charge,47)
+    assert.equal(restored.snapshot.cuts.length,1)
+  } finally {
+    if (server) await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
   }
 })

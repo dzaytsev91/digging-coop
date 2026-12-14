@@ -12,6 +12,7 @@ const Coop = (() => {
   const ready = socket => socket?.readyState === WebSocket.OPEN;
   const send = (socket, message) => socket.send(JSON.stringify(message));
   const pending = new Map();
+  const tokenPrefix = 'depth-signal-room:';
   let active, token, lastPose, ping;
   let online = false;
   let counter = 0;
@@ -22,8 +23,10 @@ const Coop = (() => {
       onConnection(false, 'Для кооператива нужен адрес WebSocket-сервера');
       return;
     }
-    const tokenKey = 'depth-signal-room:' + room;
-    try { token = sessionStorage.getItem(tokenKey) ?? undefined; } catch {}
+    const tokenKey = tokenPrefix + room;
+    for (const storageName of ['sessionStorage','localStorage']) {
+      try { token ??= window[storageName].getItem(tokenKey) ?? undefined; } catch {}
+    }
     let backoff = 350;
     let stopped = false;
     let smoothed;
@@ -53,7 +56,9 @@ const Coop = (() => {
         switch (message.type) {
           case 'joined':
             token = message.token;
-            try { sessionStorage.setItem(tokenKey,token); } catch {}
+            for (const storageName of ['sessionStorage','localStorage']) {
+              try { window[storageName].setItem(tokenKey,token); } catch {}
+            }
             clearTimeout(handshake);
             online = true;
             backoff = 350;
@@ -117,28 +122,50 @@ const Coop = (() => {
     start();
   }
 
-  function create() {
+  function request(data, expected) {
     return new Promise((resolve,reject) => {
       const socket = new WebSocket(socketUrl);
       const timeout = setTimeout(() => {
         socket.close();
         reject(new Error('Сервер кооператива не ответил'));
       },9500);
-      socket.addEventListener('open',() => send(socket,{type:'create'}));
+      socket.addEventListener('open',() => send(socket,data));
       socket.addEventListener('message',event => {
         const message = JSON.parse(event.data);
-        if (message.type !== 'created' && message.type !== 'error') return;
+        if (message.type !== expected && message.type !== 'error') return;
         clearTimeout(timeout);
         socket.close();
         if (message.type === 'error') return reject(new Error(message.error));
-        location.search = '?room=' + message.id;
-        resolve();
+        resolve(message);
       });
       socket.addEventListener('error',() => {
         clearTimeout(timeout);
         reject(new Error('Не удалось подключиться к серверу кооператива'));
       });
     });
+  }
+
+  async function create() {
+    const message = await request({type:'create'},'created');
+    location.search = '?room=' + message.id;
+  }
+
+  async function history() {
+    const sessions = new Map();
+    for (const storageName of ['localStorage','sessionStorage']) {
+      try {
+        const storage = window[storageName];
+        for (let index = 0; index < storage.length; index++) {
+          const key = storage.key(index);
+          if (!key?.startsWith(tokenPrefix)) continue;
+          const id = key.slice(tokenPrefix.length);
+          const token = storage.getItem(key);
+          if (/^[a-f0-9]{20}$/.test(id) && /^[a-f0-9]{40}$/.test(token)) sessions.set(id,{id,token});
+        }
+      } catch {}
+    }
+    if (!sessions.size) return [];
+    return (await request({type:'history',sessions:[...sessions.values()]},'history')).rooms;
   }
 
   function action(data) {
@@ -167,5 +194,5 @@ const Coop = (() => {
     send(active,{type:'pose',pose:position});
   }
 
-  return { room, enabled, connect, create, action, pose };
+  return { room, enabled, connect, create, history, action, pose };
 })();

@@ -136,39 +136,43 @@ function makeTerrainMeshes(scene) {
     }
   }
 
-  function addMesh(id, geometry) {
+  function makeMesh(geometry) {
     const mesh = new T.Mesh(geometry, dirtMaterial);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    chunks.set(id, mesh);
-    scene.add(mesh);
+    return mesh;
   }
 
-  function buildFlat(id, x0, x1, z0, z1) {
+  function replaceChunk(id, mesh) {
+    const previous = chunks.get(id);
+    if (previous) {
+      scene.remove(previous);
+      previous.geometry.dispose();
+      chunks.delete(id);
+    }
+    if (mesh) {
+      chunks.set(id, mesh);
+      scene.add(mesh);
+    }
+  }
+
+  function buildFlat(x0, x1, z0, z1) {
     const geometry = new T.PlaneGeometry(x1 - x0, z1 - z0);
     geometry.rotateX(-Math.PI / 2);
     geometry.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
     const dirt = palette[0].clone().multiplyScalar(1.0);
     geometry.setAttribute('color', new T.Float32BufferAttribute(
       Array.from({length: 4}, () => [dirt.r, dirt.g, dirt.b]).flat(), 3));
-    addMesh(id, geometry);
+    return makeMesh(geometry);
   }
 
   function build(terrain, col, row, line, edited) {
-    const id = col + ',' + row + ',' + line;
-    const prior = chunks.get(id);
-    if (prior) {
-      scene.remove(prior);
-      prior.geometry.dispose();
-      chunks.delete(id);
-    }
     const x0 = Math.max(-edge, col * chunkSize), x1 = Math.min(edge, (col + 1) * chunkSize);
     const y0 = Math.max(-layers, row * chunkSize), y1 = Math.min(0, (row + 1) * chunkSize);
     const z0 = Math.max(-edge, line * chunkSize), z1 = Math.min(edge, (line + 1) * chunkSize);
     if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
     if (!edited) {
-      if (row === -1) buildFlat(id, x0, x1, z0, z1);
-      return;
+      return row === -1 ? buildFlat(x0, x1, z0, z1) : undefined;
     }
     const width = (x1 - x0) * grid + 1, height = (y1 - y0) * grid + 1, length = (z1 - z0) * grid + 1;
     const count = width * height * length;
@@ -261,10 +265,11 @@ function makeTerrainMeshes(scene) {
     geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new T.Float32BufferAttribute(texcoords, 2));
-    addMesh(id, geometry);
+    return makeMesh(geometry);
   }
 
   const dirtyChunks = new Map();
+  const readyChunks = new Map();
   const chunk = value => Math.floor(value / chunkSize);
 
   function include(bounds, list, edited = true) {
@@ -275,22 +280,25 @@ function makeTerrainMeshes(scene) {
     }
   }
 
-  function buildArea(terrain, col, row, line, edited) {
-    if (edited) {
-      showMinerals(terrain, {
+  function revealInChunk(terrain, [col, row, line]) {
+    showMinerals(terrain, {
         xMin: col * chunkSize - 0.42, xMax: (col + 1) * chunkSize + 0.42,
         yMin: row * chunkSize - 0.42, yMax: (row + 1) * chunkSize + 0.42,
         zMin: line * chunkSize - 0.42, zMax: (line + 1) * chunkSize + 0.42,
-      });
-    }
-    build(terrain,col,row,line,edited);
+    });
   }
 
   function update(terrain, area) {
     if (area) {
       include(area,dirtyChunks);
+      for (const id of dirtyChunks.keys()) {
+        readyChunks.get(id)?.mesh?.geometry.dispose();
+        readyChunks.delete(id);
+      }
       return;
     }
+    readyChunks.forEach(({mesh}) => mesh?.geometry.dispose());
+    readyChunks.clear();
     dirtyChunks.clear();
     chunks.forEach(mesh => { scene.remove(mesh); mesh.geometry.dispose(); });
     chunks.clear();
@@ -299,7 +307,10 @@ function makeTerrainMeshes(scene) {
     const changed = new Map();
     include({ xMin: -edge, xMax: edge, yMin: -spacing, yMax: 0, zMin: -edge, zMax: edge }, changed,false);
     for (const edit of terrain.cuts) include(Soil.bounds(edit, 0.25),changed);
-    changed.forEach(entry => buildArea(terrain,...entry));
+    changed.forEach((entry,id) => {
+      replaceChunk(id,build(terrain,...entry));
+      if (entry[3]) revealInChunk(terrain,entry);
+    });
   }
 
   function drain(terrain, viewer) {
@@ -310,9 +321,15 @@ function makeTerrainMeshes(scene) {
     const deadline = performance.now()+4;
     for (const [key,entry] of queue) {
       dirtyChunks.delete(key);
-      buildArea(terrain,...entry);
+      readyChunks.set(key,{entry,mesh:build(terrain,...entry)});
       if (performance.now() >= deadline) break;
     }
+    if (dirtyChunks.size) return false;
+    for (const [id,{entry,mesh}] of readyChunks) {
+      replaceChunk(id,mesh);
+      revealInChunk(terrain,entry);
+    }
+    readyChunks.clear();
     return true;
   }
 

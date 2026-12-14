@@ -18,9 +18,11 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   assert.equal(facing.aimBand,2)
   assert.equal(away.aimBand,0)
   assert.equal(game.detectTreasure(state,point,{x:0.6,y:0,z:-0.8}).aimBand,1)
-  const distanceBands = [6, 3, 1].map(z => game.detectTreasure(state,
+  const distanceBands = [3.8, 2.5, 1].map(z => game.detectTreasure(state,
     {x:find.x,y:find.y,z:find.z+z},{x:0,y:0,z:-1}).distanceBand)
   assert.deepEqual(distanceBands,[0,1,2])
+  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.1},{x:0,y:0,z:-1}),null)
+  assert.equal(game.detectTreasure(state,{x:0.5,y:1.68,z:4.7},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:70,y:20,z:0},{x:0,y:0,z:-1}),null)
 })
 

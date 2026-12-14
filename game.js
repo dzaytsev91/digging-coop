@@ -44,6 +44,7 @@
   let lastSaved = 0;
   let previousTime = performance.now();
   let lastHud = 0;
+  let minuteOnHud = -1;
   let lockWanted = false;
   let coopPlayer = null;
   let coopName = '';
@@ -154,6 +155,7 @@
 
   function roomConnection(online, reason) {
     coopOnline = online;
+    if (!online) roomPlayers([]);
     ui.play.disabled = !online;
     ui.resume.disabled = !online;
     ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
@@ -429,7 +431,7 @@
       state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
     ui.prompt.textContent = stationInReach() ? (touch ? 'Стойка магазина' : 'E · магазин') :
       state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
-        depth > 0.3 && !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
+        !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
           'Темно · лампы продаются в магазине') :
           depth < 0.2 && shopDistance() < 7 ? 'Снабжение · ' + Math.ceil(shopDistance()) + ' м · ' +
             directionTo(rules.shop.counterX, rules.shop.counterZ) : '';
@@ -595,8 +597,13 @@
   async function dig(target) {
     if (!target || digPending) return;
     let result;
+    const soundLocally = Coop.room && !target.deposit && target.kind !== 2 && state.charge > 0;
     if (Coop.room) {
       digPending = true;
+      if (soundLocally) {
+        kick = 1;
+        if (!muted && audio?.state === 'running') fieldEffects?.dig();
+      }
       result = await roomAction('dig',{depositId:target.deposit?.id});
       digPending = false;
       if (!result) return;
@@ -614,9 +621,11 @@
     }
     const position = result.point ? new THREE.Vector3().copy(result.point) : target.point;
     world.burst(position);
-    kick = 1;
+    if (!soundLocally) kick = 1;
     if (!muted && audio?.state === 'running') {
-      if (result.status === 'dug') fieldEffects?.dig();
+      if (result.status === 'dug') {
+        if (!soundLocally) fieldEffects?.dig();
+      }
       else fieldEffects?.pick(result.status !== 'ore' || result.index >= 2);
     }
     if (result.status === 'ore') {
@@ -699,6 +708,13 @@
   function tick(now) {
     const dt = Math.min(0.045, (now - previousTime) / 1000);
     previousTime = now;
+    const minute = world.updateDaylight(Date.now());
+    if (minute !== minuteOnHud) {
+      minuteOnHud = minute;
+      const hours = String(Math.floor(minute / 60)).padStart(2, '0');
+      const minutes = String(minute % 60).padStart(2, '0');
+      ui['field-clock'].textContent = hours + ':' + minutes;
+    }
     let sway = 0;
     let progress = 0;
     let targetLit = false;
@@ -904,12 +920,35 @@
     ui.reset.hidden = true;
     ui['copy-invite'].hidden = false;
     ui['pause-invite'].hidden = false;
+    ui['exit-room'].hidden = false;
     ui['coop-status'].hidden = false;
     ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
     ui['pause'].querySelector('p').textContent = 'Отправь приглашение, чтобы друзья вошли в эту шахту.';
     Coop.connect(roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing);
   } else if (Coop.enabled) {
     ui['create-room'].hidden = false;
+    ui['room-history'].hidden = false;
+    ui['room-history-list'].textContent = 'Загружаем шахты…';
+    const refreshHistory = async () => {
+      try {
+        const rooms = await Coop.history();
+        const links = rooms.map(({id, updatedAt, record, cuts}) => {
+          const link = document.createElement('a');
+          link.href = '?room=' + id;
+          const date = new Date(updatedAt).toLocaleDateString('ru');
+          link.textContent = 'Шахта ' + id.slice(-5).toUpperCase() + ' · ' + date +
+            ' · ' + formatDepth.format(record) + ' м · Участков: ' + cuts;
+          return link;
+        });
+        ui['room-history-list'].replaceChildren(...links);
+        if (!links.length) ui['room-history-list'].textContent = 'Сохранённых шахт пока нет';
+      } catch {
+        ui['room-history-list'].textContent = 'Не удалось загрузить. Открой список ещё раз.';
+      }
+    };
+    ui['room-history'].addEventListener('toggle', () => {
+      if (ui['room-history'].open) refreshHistory();
+    });
     ui['create-room'].addEventListener('click', async () => {
       ui['create-room'].disabled = true;
       try {

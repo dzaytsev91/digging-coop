@@ -29,13 +29,21 @@ function makeWorld(container, seed) {
   window.addEventListener('resize', resize);
   resize();
 
-  const sunDirection = new T.Vector3().copy(Daylight.direction);
+  let daylight = Daylight.atTime(Date.now());
+  const sunDirection = new T.Vector3().copy(daylight.direction);
+  const skyDirection = sunDirection.clone();
+  const dayFog = new T.Color(0xb59076);
+  const nightFog = new T.Color(0x020306);
   const sky = new T.Mesh(
     new T.SphereGeometry(130, 32, 16),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { sun: { value: sunDirection } },
+      uniforms: {
+        sun: { value: skyDirection },
+        direct: { value: daylight.direct },
+        ambient: { value: daylight.ambient },
+      },
       vertexShader: `
         varying vec3 direction;
         void main() {
@@ -45,17 +53,20 @@ function makeWorld(container, seed) {
       fragmentShader: `
         varying vec3 direction;
         uniform vec3 sun;
+        uniform float direct;
+        uniform float ambient;
         void main() {
           vec3 ray = normalize(direction);
           float t = smoothstep(-.105, .69, ray.y);
           vec3 base = mix(vec3(.88,.52,.28), vec3(.16,.36,.41), t);
           float sunDot = max(0., dot(ray, sun));
-          base += pow(sunDot, 100.) * vec3(.34,.20,.085);
-          base += pow(sunDot, 900.) * vec3(.38,.24,.085);
-          base += smoothstep(.99965,.99987,sunDot) * vec3(3.2,2.1,1.08);
           float clouds = sin(ray.x*35. + sin(ray.z*18.)*2.) * sin(ray.z*27.+ray.y*36.);
           base += smoothstep(.49,.92,clouds) * smoothstep(.14,.28,ray.y) *
             (1.-smoothstep(.3,.55,ray.y)) * vec3(.10,.066,.044);
+          base = mix(vec3(.00015,.00024,.0005), base, ambient);
+          base += direct * (pow(sunDot, 100.) * vec3(.34,.20,.085) +
+            pow(sunDot, 900.) * vec3(.38,.24,.085) +
+            smoothstep(.99965,.99987,sunDot) * vec3(3.2,2.1,1.08));
           gl_FragColor = vec4(base, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -64,12 +75,13 @@ function makeWorld(container, seed) {
   );
   scene.add(sky);
 
-  scene.add(new T.HemisphereLight(0xffe6c6, 0x7d625e, 0.13));
+  const hemisphere = new T.HemisphereLight(0xffe6c6, 0x7d625e, 0);
+  scene.add(hemisphere);
 
   function daylightSource(direction, tint, intensity, resolution) {
     const light = new T.DirectionalLight(tint, intensity);
-    light.target.position.set(0, -37, 0);
-    light.position.copy(light.target.position).addScaledVector(direction, 75);
+    light.target.position.set(0, -55, 0);
+    light.position.copy(light.target.position).addScaledVector(direction, 90);
     light.castShadow = true;
     light.shadow.mapSize.set(resolution, resolution);
     light.shadow.bias = -0.00006;
@@ -77,10 +89,11 @@ function makeWorld(container, seed) {
     Object.assign(light.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 182 });
     light.shadow.camera.updateProjectionMatrix();
     scene.add(light, light.target);
+    return light;
   }
 
-  daylightSource(sunDirection, 0xffe1b5, 2.45, 2048);
-  daylightSource(new T.Vector3().copy(Daylight.skyFill), 0xb9dcec, 0.52, 1024);
+  const sunLight = daylightSource(sunDirection, 0xffe1b5, 0, 2048);
+  const fillLight = daylightSource(Daylight.skyFill, 0xb9dcec, 0, 1024);
   function material(color, props = {}) {
     return new T.MeshLambertMaterial({ color, ...props });
   }
@@ -257,6 +270,7 @@ function makeWorld(container, seed) {
     depthWrite: false,
     side: T.DoubleSide,
     blending: T.AdditiveBlending,
+    uniforms: { brightness: { value: 0 } },
     vertexShader: `
       varying vec2 beamUV;
       void main() {
@@ -265,10 +279,11 @@ function makeWorld(container, seed) {
       }`,
     fragmentShader: `
       varying vec2 beamUV;
+      uniform float brightness;
       void main() {
         float core = pow(max(0., 1. - abs(2. * beamUV.x - 1.)), 2.2);
         float envelope = smoothstep(0., .08, beamUV.y) * (1. - smoothstep(.93, 1., beamUV.y));
-        gl_FragColor = vec4(1., .78, .44, core * envelope * .057);
+        gl_FragColor = vec4(1., .78, .44, core * envelope * .057 * brightness);
       }`,
   });
   const sheetsPerRay = 3;
@@ -279,18 +294,54 @@ function makeWorld(container, seed) {
   beamMesh.renderOrder = 2;
   scene.add(beamMesh);
   const beamTransform = new T.Object3D();
-  const beamAlignment = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), sunDirection);
+  const beamAlignment = new T.Quaternion();
   const beamTwist = new T.Quaternion();
   const up = new T.Vector3(0, 1, 0);
   let terrain;
   let daylightDirty = true, shadowDirty = true;
   let lastShadow = -Infinity;
   let rays = [];
+  let skyOpenings;
+
+  function updateDaylight(milliseconds) {
+    const previous = daylight;
+    daylight = Daylight.atTime(milliseconds);
+    skyDirection.copy(daylight.direction);
+    sky.material.uniforms.direct.value = daylight.direct;
+    sky.material.uniforms.ambient.value = daylight.ambient;
+    beamMaterial.uniforms.brightness.value = daylight.direct;
+    scene.fog.color.copy(nightFog).lerp(dayFog, daylight.ambient);
+    sunLight.intensity = 2.45 * daylight.direct;
+    fillLight.intensity = 0.52 * daylight.ambient;
+    hemisphere.intensity = 0.13 * daylight.ambient;
+    amber.emissiveIntensity = daylight.ambient;
+    if (daylight.ambient > 0 && previous.ambient === 0) shadowDirty = true;
+    beamMesh.visible = daylight.direct > 0;
+    if (!beamMesh.visible) return daylight.minuteOfDay;
+
+    if (previous.direct === 0 || daylightDirty && lastShadow === -Infinity ||
+        sunDirection.dot(skyDirection) < Math.cos(Math.PI / 180)) {
+      sunDirection.copy(skyDirection);
+      sunLight.position.copy(sunLight.target.position).addScaledVector(sunDirection, 90);
+      const verticalSpan = 18 * sunDirection.y + 57 * Math.hypot(sunDirection.x, sunDirection.z);
+      sunLight.shadow.camera.top = verticalSpan;
+      sunLight.shadow.camera.bottom = -verticalSpan;
+      sunLight.shadow.camera.updateProjectionMatrix();
+      daylightDirty = true;
+      shadowDirty = true;
+    }
+    return daylight.minuteOfDay;
+  }
 
   function updateGround(nextTerrain, area) {
     terrain = nextTerrain;
     terrainMeshes.update(terrain, area);
-    if (!area || area.yMax >= -0.15 || rays.some(ray => touchesBeam(area,ray))) daylightDirty = true;
+    if (!area || area.yMax >= -0.15) {
+      skyOpenings = undefined;
+      daylightDirty = true;
+    } else if (daylight.direct > 0 && rays.some(ray => touchesBeam(area,ray))) {
+      daylightDirty = true;
+    }
     shadowDirty = true;
   }
 
@@ -308,9 +359,11 @@ function makeWorld(container, seed) {
     let count = 0;
     rays = [];
     daylightDirty = false;
-    for (const {x, z} of Daylight.openings(terrain, 0.42)) {
+    skyOpenings ??= [...Daylight.openings(terrain, 0.42)];
+    beamAlignment.setFromUnitVectors(up, sunDirection);
+    for (const {x, z} of skyOpenings) {
       if (count >= maxBeams * sheetsPerRay) break;
-      const length = Daylight.beamLength(terrain, x, z);
+      const length = Daylight.beamLength(terrain, x, z, sunDirection);
       rays.push({x,z,length});
       if (length < 0.7) continue;
       beamTransform.position.set(x, 0, z).addScaledVector(sunDirection, -length * 0.5);
@@ -526,7 +579,8 @@ function makeWorld(container, seed) {
   }
 
   function isLit(point) {
-    return Daylight.visibility(terrain, point) || Daylight.visibility(terrain, point, Daylight.skyFill) ||
+    return (daylight.direct > 0.015 && Daylight.visibility(terrain, point, sunDirection)) ||
+      (daylight.ambient > 0.04 && Daylight.visibility(terrain, point, Daylight.skyFill)) ||
       fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2);
   }
 
@@ -598,8 +652,9 @@ function makeWorld(container, seed) {
     const built = terrainMeshes.drain(terrain,camera.position);
     if (built) shadowDirty = true;
     const now = performance.now();
-    if (now-lastShadow >= 145 && (shadowDirty || daylightDirty)) {
-      if (daylightDirty) rebuildDaylight();
+    const updateBeams = daylight.direct > 0 && daylightDirty;
+    if (daylight.ambient > 0 && (built || now-lastShadow >= 145) && (shadowDirty || updateBeams)) {
+      if (updateBeams) rebuildDaylight();
       renderer.shadowMap.needsUpdate = shadowDirty;
       shadowDirty = false;
       lastShadow = now;
@@ -631,5 +686,5 @@ function makeWorld(container, seed) {
     renderer.render(scene, camera);
   }
 
-  return { camera, render, aimDeposit: terrainMeshes.aim, updateGround, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
+  return { camera, render, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
 }

@@ -60,22 +60,43 @@ function aim(terrain, pose, depositId) {
   return ground ? {point:ground,direction} : null;
 }
 
-function createCoopServer({dataFile, allowedOrigins = []} = {}) {
+function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {}) {
   const rooms = new Map();
-  let saveTimer, dirty = false;
-  let writing = Promise.resolve();
-  function roomFrom(seed, saved = {}) {
+  const dirtyRooms = new Set();
+  let saveTimer, database, writeRoom;
+  function roomFrom(id, seed, saved = {}) {
     const shared = rules.restore(saved.shared ?? {version:7,seed,charge:48});
-    const room = {shared, players:new Map(), revision:saved.revision ?? 0,rosterDirty:true};
+    const room = {id,shared, players:new Map(), revision:saved.revision ?? 0,rosterDirty:true,
+      updatedAt:saved.updatedAt ?? Date.now()};
     for (const [token,entry] of saved.members ?? []) {
       room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
         pose:entry.pose,seen:0,lastDig:0});
     }
     return room;
   }
-  if (dataFile && fs.existsSync(dataFile)) {
-    for (const [id,saved] of JSON.parse(fs.readFileSync(dataFile,'utf8'))) {
-      rooms.set(id,roomFrom(saved.shared.seed,saved));
+  if (dataFile) {
+    const { DatabaseSync } = require('node:sqlite');
+    const legacy = dataFile.endsWith('.json') ? dataFile : null;
+    const databasePath = legacy ? legacy.slice(0,-5)+'.sqlite' : dataFile;
+    fs.closeSync(fs.openSync(databasePath,'a',0o600));
+    database = new DatabaseSync(databasePath);
+    database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');
+    writeRoom = database.prepare('INSERT INTO rooms (id,snapshot) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot');
+    let rows = database.prepare('SELECT id,snapshot FROM rooms').all();
+    if (!rows.length && legacy && fs.existsSync(legacy)) {
+      rows = JSON.parse(fs.readFileSync(legacy,'utf8')).map(([id,saved]) => ({id,snapshot:JSON.stringify(saved)}));
+      database.exec('BEGIN');
+      try {
+        for (const {id,snapshot} of rows) writeRoom.run(id,snapshot);
+        database.exec('COMMIT');
+      } catch (error) {
+        database.exec('ROLLBACK');
+        throw error;
+      }
+    }
+    for (const {id,snapshot} of rows) {
+      const saved = JSON.parse(snapshot);
+      rooms.set(id,roomFrom(id,saved.shared.seed,saved));
     }
   }
   const playerState = player => {
@@ -86,26 +107,35 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
   function flush() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    if (!dataFile || !dirty) return writing;
-    dirty = false;
-    const data = [...rooms].map(([id,room]) => [id, {
-      shared:rules.serialize(room.shared),revision:room.revision,
-      members:[...room.players].map(([token,player]) => [token, {
-        id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
-      }]),
-    }]);
-    const encoded = JSON.stringify(data);
-    writing = writing.then(async () => {
-      await fs.promises.writeFile(dataFile+'.tmp',encoded,{mode:0o600});
-      await fs.promises.rename(dataFile+'.tmp',dataFile);
-    }).catch(error => console.error('Could not save co-op sessions:', error.message));
-    return writing;
+    if (!dirtyRooms.size) return;
+    database.exec('BEGIN');
+    try {
+      for (const room of dirtyRooms) {
+        writeRoom.run(room.id,JSON.stringify({
+          shared:rules.serialize(room.shared),revision:room.revision,updatedAt:room.updatedAt,
+          members:[...room.players].map(([token,player]) => [token, {
+            id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
+          }]),
+        }));
+      }
+      database.exec('COMMIT');
+      dirtyRooms.clear();
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
   }
 
-  function persist() {
-    if (!dataFile) return;
-    dirty = true;
-    if (!saveTimer) saveTimer = setTimeout(flush,1500).unref();
+  function persist(room) {
+    room.updatedAt = Date.now();
+    if (!database) return;
+    dirtyRooms.add(room);
+    if (!saveTimer) saveTimer = setTimeout(() => {
+      try { flush(); } catch (error) {
+        console.error('Could not save co-op sessions:',error.message);
+        persist(room);
+      }
+    },750).unref();
   }
 
   function roster(room) {
@@ -136,7 +166,7 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
   function edit(room,change) {
     room.revision++;
     broadcast(room,{type:'change',change:{...change,revision:room.revision}});
-    persist();
+    persist(room);
   }
 
   function updatePose(room, player, bodyValue) {
@@ -151,7 +181,7 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
     const fuel = Number.isFinite(bodyValue.fuel) ? Math.max(0,Math.min(tank,bodyValue.fuel)) : player.state.fuel;
     if (moved || Math.abs(fuel-player.state.fuel)>0.01) {
       room.rosterDirty = true;
-      persist();
+      persist(room);
     }
     player.state.fuel = fuel;
     return true;
@@ -203,7 +233,7 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
         }
         break;
     }
-    if (changed) persist();
+    if (changed) persist(room);
     return {status:changed ? 'ok' : 'unavailable'};
   }
 
@@ -242,15 +272,14 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
     let room, player, created = false;
     let budgetAt = Date.now(), messages = 0;
     const deadline = setTimeout(() => socket.close(1008,'Join required'),12000).unref();
-    socket.alive = true;
-    socket.on('pong',() => { socket.alive = true; });
+    socket.lastActivity = performance.now();
     socket.on('error',() => socket.terminate());
     socket.on('close',() => {
       clearTimeout(deadline);
       if (player?.socket === socket) {
         player.socket = null;
         room.rosterDirty = true;
-        persist();
+        persist(room);
       }
     });
 
@@ -262,16 +291,29 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
       let message;
       try { message = JSON.parse(data); } catch { return socket.close(1007,'Invalid JSON'); }
       if (!message || typeof message !== 'object') return socket.close(1007,'Invalid message');
+      socket.lastActivity = performance.now();
       const error = (text) => send(socket,{type:'error',error:text});
       if (message.type === 'ping' && Number.isSafeInteger(message.id)) {
         return send(socket,{type:'pong',id:message.id});
       }
+      if (!player && message.type === 'history' && Array.isArray(message.sessions)) {
+        const history = [];
+        for (const session of message.sessions.slice(0,40)) {
+          const found = rooms.get(session?.id);
+          const member = found?.players.get(session?.token);
+          if (!member) continue;
+          history.push({id:found.id,updatedAt:found.updatedAt,record:member.state.record,
+            cuts:found.shared.terrain.cuts.length});
+        }
+        return send(socket,{type:'history',rooms:history.sort((a,b) => b.updatedAt-a.updatedAt)});
+      }
       if (!player && !created && message.type === 'create') {
         if (rooms.size >= 24) return error('Достигнут предел комнат');
         const id = crypto.randomBytes(10).toString('hex');
-        rooms.set(id,roomFrom(crypto.randomInt(2**30)));
+        const createdRoom = roomFrom(id,crypto.randomInt(2**30));
+        rooms.set(id,createdRoom);
         created = true;
-        persist();
+        persist(createdRoom);
         return send(socket,{type:'created',id});
       }
       if (!player && message.type === 'join') {
@@ -279,13 +321,17 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
         if (!room) return error('Комната не найдена');
         let token = message.token;
         player = room.players.get(token);
+        if ((!player || player.socket?.readyState !== WebSocket.OPEN) && roster(room).length >= 8) {
+          player = undefined;
+          return error('Комната заполнена');
+        }
         if (!player) {
-          if (room.players.size >= 8) return error('Комната заполнена');
+          if (room.players.size >= 128) return error('Достигнут предел профилей комнаты');
           token = crypto.randomBytes(20).toString('hex');
           player = {id:crypto.randomBytes(5).toString('hex'),name:'Игрок '+(room.players.size+1),
             state:rules.createGame(room.shared.seed,room.shared.terrain),pose:{...spawn},lastDig:0};
           room.players.set(token,player);
-          persist();
+          persist(room);
         }
         player.socket?.close(4000,'Session continued in another tab');
         player.socket = socket;
@@ -309,19 +355,16 @@ function createCoopServer({dataFile, allowedOrigins = []} = {}) {
     }
   },50).unref();
   const heartbeat = setInterval(() => {
+    const now = performance.now();
     for (const socket of hub.clients) {
-      if (!socket.alive) socket.terminate();
-      else {
-        socket.alive = false;
-        socket.ping();
-      }
+      if (now-socket.lastActivity >= idleMs) socket.terminate();
     }
-  },20000).unref();
+  },Math.min(250,idleMs)).unref();
   server.on('close',() => {clearInterval(updates);clearInterval(heartbeat);hub.close();});
   server.shutdown = async () => {
     for (const socket of hub.clients) socket.terminate();
     await new Promise(resolve => server.close(resolve));
-    await flush();
+    try { flush(); } finally { database?.close(); }
   };
   return server;
 }

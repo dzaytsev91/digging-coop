@@ -82,6 +82,12 @@ h2 { font-size: clamp(2.15rem, 5vw, 3.2rem); line-height: 1; }
 .depth b { color: var(--accent); font-size: 1.65rem; }
 #stratum { display: block; color: var(--mint); margin: 0 0 3px; letter-spacing: 0; }
 #record { letter-spacing: 0; }
+.room-history { margin: 12px 0; }
+.room-history summary { cursor: pointer; color: var(--mint); }
+#room-history-list { display: grid; gap: 7px; margin-top: 8px; max-height: 135px; overflow-y: auto; }
+#room-history-list a { color: var(--ink); }
+#exit-room { display: block; text-decoration: none; }
+#field-clock { display: block; margin-top: 5px; font-variant-numeric: tabular-nums; }
 .gear { display: flex; align-items: center; gap: 15px; }
 .meter { min-width: 96px; }
 .meter label { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: .72rem; }
