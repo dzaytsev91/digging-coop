@@ -29,7 +29,7 @@ function makeWorld(container, seed) {
   window.addEventListener('resize', resize);
   resize();
 
-  let daylight = Daylight.atTime(Date.now());
+  let daylight = Daylight.atTime(0);
   const skyDirection = new T.Vector3().copy(daylight.direction);
   const moonDirection = new T.Vector3().copy(daylight.moonDirection);
   const lightDirection = skyDirection.clone();

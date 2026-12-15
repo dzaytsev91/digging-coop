@@ -42,7 +42,11 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   const morning = Daylight.atTime(minute)
   const noon = Daylight.atTime(3 * minute)
   const evening = Daylight.atTime(5 * minute)
-  const night = Daylight.atTime(7 * minute)
+  const night = Daylight.atTime(7.5 * minute)
+  assert.equal(Daylight.atTime(0).minuteOfDay, 6 * 60)
+  assert.equal(Daylight.atTime(6 * minute).minuteOfDay, 18 * 60)
+  assert.equal(night.minuteOfDay, 0)
+  assert.deepEqual(Daylight.atTime(9 * minute), Daylight.atTime(0))
   assert.ok(morning.direction.x > 0.8 && evening.direction.x < -0.8)
   assert.ok(noon.direction.y > morning.direction.y && noon.direction.y < 1)
   assert.equal(noon.minuteOfDay, 12 * 60)
@@ -52,14 +56,14 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   assert.equal(night.ambient, 0)
   const clearTerrain = { density: () => -1 }
   assert.equal(Daylight.visibility(clearTerrain, {x: 0, y: 1, z: 0}, night.direction), false)
-  assert.deepEqual(Daylight.atTime(9 * minute), morning)
+  assert.deepEqual(Daylight.atTime(10 * minute), morning)
 })
 
 test('moonlight moves across the night sky and is blocked by rock', () => {
   const minute = 60_000
-  const rise = Daylight.atTime(6.25 * minute)
-  const midnight = Daylight.atTime(7 * minute)
-  const set = Daylight.atTime(7.75 * minute)
+  const rise = Daylight.atTime(6.375 * minute)
+  const midnight = Daylight.atTime(7.5 * minute)
+  const set = Daylight.atTime(8.625 * minute)
   assert.ok(rise.moonDirection.x > 0.8 && set.moonDirection.x < -0.8)
   assert.ok(midnight.moonDirection.y > rise.moonDirection.y)
   assert.ok(midnight.moon > 0)

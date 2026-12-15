@@ -2,7 +2,7 @@
 
 const Daylight = (() => {
   const dayDuration = 6 * 60_000;
-  const nightDuration = 2 * 60_000;
+  const nightDuration = dayDuration / 2;
   const cycleDuration = dayDuration + nightDuration;
   const maxElevation = 80 * Math.PI / 180;
   const moonElevation = 57 * Math.PI / 180;

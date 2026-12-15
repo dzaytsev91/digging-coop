@@ -43,6 +43,7 @@
   let lastDetectorPing = -Infinity;
   let lastSaved = 0;
   let previousTime = performance.now();
+  let dayStartedAt = null;
   let lastHud = 0;
   let minuteOnHud = -1;
   let lockWanted = false;
@@ -146,6 +147,7 @@
   }
 
   function roomSnapshot(snapshot, account, rejectedDigs) {
+    if (Number.isFinite(snapshot.dayElapsedMs)) dayStartedAt = performance.now()-snapshot.dayElapsedMs;
     coopName = account.name;
     if (!coopPlayer) {
       coopPlayer = account.id;
@@ -340,6 +342,7 @@
 
   function begin() {
     if (!canDig()) return;
+    dayStartedAt ??= performance.now();
     initAudio();
     show('play');
     orient();
@@ -804,7 +807,7 @@
   function tick(now) {
     const dt = Math.min(0.045, (now - previousTime) / 1000);
     previousTime = now;
-    const minute = world.updateDaylight(Date.now());
+    const minute = world.updateDaylight(dayStartedAt === null ? 0 : Math.max(0,now-dayStartedAt));
     if (minute !== minuteOnHud) {
       minuteOnHud = minute;
       const hours = String(Math.floor(minute / 60)).padStart(2, '0');
@@ -895,6 +898,7 @@
   });
   ui['reset-yes'].addEventListener('click', () => {
     state = rules.createGame(state.seed);
+    dayStartedAt = null;
     world.updateGround(state.terrain);
     world.setLamps(state.placedLamps);
     ui['reset-confirm'].hidden = true;

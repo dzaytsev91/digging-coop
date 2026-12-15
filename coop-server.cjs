@@ -11,6 +11,7 @@ const rules = require('./logic.js');
 const contents = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8' };
 const spawn = { x: 0.5, y: 0.14, z: 4.7, yaw: 0, pitch: -0.385, vy: 0, fuel: 0 };
+const roomClockIdleMs = 30_000;
 
 function json(response, status, value) {
   response.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Connection':'close'});
@@ -57,7 +58,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
   function roomFrom(id, seed, saved = {}) {
     const shared = rules.restore(saved.shared ?? {version:7,seed,charge:48});
     const room = {id,shared, players:new Map(), revision:saved.revision ?? 0,rosterDirty:true,
-      updatedAt:saved.updatedAt ?? Date.now()};
+      updatedAt:saved.updatedAt ?? Date.now(),dayStartedAt:null,emptySince:null};
     for (const [token,entry] of saved.members ?? []) {
       room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
         pose:entry.pose,lastDig:entry.lastDig ?? 0,digReceipts:new Map(entry.digReceipts ?? [])});
@@ -161,7 +162,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     const {shared} = room;
     return { revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
       collected:[...shared.terrain.collected], lamps:shared.placedLamps, found:shared.found,
-      won:shared.won, players:roster(room) };
+      won:shared.won, players:roster(room), dayElapsedMs:performance.now()-room.dayStartedAt };
   }
 
   function edit(room,change) {
@@ -307,6 +308,9 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       clearTimeout(deadline);
       if (player?.socket === socket) {
         player.socket = null;
+        if (![...room.players.values()].some(member => member.socket?.readyState === WebSocket.OPEN)) {
+          room.emptySince = performance.now();
+        }
         room.rosterDirty = true;
         persist(room);
       }
@@ -374,6 +378,12 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
             persist(room);
           }
         }
+        const joinedAt = performance.now();
+        if (room.dayStartedAt === null ||
+            (room.emptySince !== null && joinedAt-room.emptySince >= roomClockIdleMs)) {
+          room.dayStartedAt = joinedAt;
+        }
+        room.emptySince = null;
         player.socket?.close(4000,'Session continued in another tab');
         player.socket = socket;
         room.rosterDirty = true;
