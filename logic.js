@@ -49,7 +49,8 @@ const Excavation = (() => {
 
   const treasureValue = state => state.treasureCargo.reduce((sum, amount, index) => sum + amount * treasures[index].value, 0);
 
-  const detectorRange = 4.8;
+  const capsuleRange = 4.8;
+  const artifactRange = capsuleRange * 0.9;
   const shovelReach = 2.795;
 
   function traceGround(terrain, origin, direction, range) {
@@ -77,11 +78,11 @@ const Excavation = (() => {
 
   function detectTreasure(state, origin, aim) {
     let nearest = null;
-    let distance = detectorRange;
+    let distance = capsuleRange;
     for (const find of state.terrain.detectorTargets) {
       if (state.terrain.collected.has(find.id)) continue;
       const measured = Math.hypot(find.x - origin.x, find.y - origin.y, find.z - origin.z);
-      if (measured >= distance) continue;
+      if (measured >= distance || (find.capsule === undefined && measured >= artifactRange)) continue;
       nearest = find;
       distance = measured;
     }
@@ -89,12 +90,14 @@ const Excavation = (() => {
     const dx = nearest.x - origin.x, dy = nearest.y - origin.y, dz = nearest.z - origin.z;
     const facing = distance > 0.001 ? (dx * aim.x + dy * aim.y + dz * aim.z) / distance : 1;
     const aimStrength = Math.max(0, Math.min(1, (facing + 0.15) / 1.15));
-    const closeness = 1 - distance / detectorRange;
+    const capsule = nearest.capsule !== undefined;
+    const closeness = 1 - distance / (capsule ? capsuleRange : artifactRange);
     const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
-    return { distance, strength, facing, capsule: nearest.capsule !== undefined };
+    return { distance, strength, facing, capsule };
   }
 
-  function detectorInterval(distance, facing = 1) {
+  function detectorInterval(distance, facing = 1, capsule = false) {
+    const detectorRange = capsule ? capsuleRange : artifactRange;
     const range = Math.max(0, Math.min(detectorRange, distance)) / detectorRange;
     const offTarget = Math.sqrt((1 - Math.max(-1, Math.min(1, facing))) / 2);
     return 0.16 + 0.94 * range ** 1.08 + 0.9 * offTarget;

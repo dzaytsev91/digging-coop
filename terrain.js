@@ -130,10 +130,14 @@ const Soil = (() => {
     { key: 'nut', name: 'Тяжёлая гайка', value: 3, color: '#acb7bd', radius: 0.23 },
     { key: 'horseshoe', name: 'Подкова', value: 7, color: '#c1cace', radius: 0.29 },
     { key: 'watch', name: 'Сломанные часы', value: 9, color: '#dcc796', radius: 0.25 },
+    { key: 'bell', name: 'Латунный колокольчик', value: 25, color: '#dfa65e', radius: 0.26 },
+    { key: 'compass', name: 'Карманный компас', value: 45, color: '#9dcbbf', radius: 0.27 },
+    { key: 'medal', name: 'Бронзовая медаль', value: 65, color: '#d79156', radius: 0.25 },
+    { key: 'spoon', name: 'Серебряная ложка', value: 85, color: '#d6e0e5', radius: 0.28 },
   ];
   const caches = [
     [5,0], [14,1], [24,0], [35,1], [46,2], [57,3], [68,1], [79,2], [90,3], [101,2], [109,3],
-    [8,4], [11,5], [20,6], [28,7], [33,4], [40,8], [49,5], [60,9], [73,7], [85,6], [98,4],
+    [8,4], [11,5], [20,10], [28,7], [33,11], [40,8], [49,12], [60,9], [73,13], [85,6], [98,4],
   ];
 
   const bands = [

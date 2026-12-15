@@ -18,8 +18,8 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   assert.ok(facing.strength > away.strength + 30)
   assert.ok(game.detectorInterval(facing.distance,facing.facing) <
     game.detectorInterval(away.distance,away.facing))
-  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.79},{x:0,y:0,z:-1}))
-  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.81},{x:0,y:0,z:-1}),null)
+  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.31},{x:0,y:0,z:-1}))
+  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.33},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:0.5,y:1.68,z:4.7},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:70,y:20,z:0},{x:0,y:0,z:-1}),null)
 })
@@ -69,15 +69,22 @@ test('starter jetpack has limited lift and subsequent levels improve speed and c
   assert.ok(game.jetpackStats(state).speed * game.jetpackStats(state).seconds < 80)
 })
 
-test('cheap finds trigger the detector, survive a save and sell alongside original valuables', () => {
+test('cheap and mid-priced finds trigger the detector, survive a save and sell alongside original valuables', () => {
   const state = game.createGame(5)
   const {terrain} = state
   const cheap = terrain.treasures.filter(item => game.treasures[item.treasure].value < 10)
-  assert.equal(cheap.length, 11)
+  const mid = terrain.treasures.filter(item => {
+    const price = game.treasures[item.treasure].value
+    return price >= 10 && price < 110
+  })
+  assert.equal(cheap.length, 7)
+  assert.equal(mid.length, 4)
+  assert.ok(new Set(mid.map(item => item.treasure)).size >= 3)
+  const finds = [...cheap,...mid]
   assert.equal(new Set(terrain.treasures.map(item => item.id)).size, 22)
   assert.deepEqual(terrain.treasures.slice(0,11).map(item => item.y),
     [-5.5,-14.5,-24.5,-35.5,-46.5,-57.5,-68.5,-79.5,-90.5,-101.5,-109.5])
-  for (const find of cheap) {
+  for (const find of finds) {
     const {x,y,z} = find
     assert.equal(terrain.depositAt(Math.floor(x),Math.floor(-y),Math.floor(z)), find)
     const signal = game.detectTreasure(state,{x,y:y+0.5,z},{x:0,y:-1,z:0})
@@ -88,8 +95,23 @@ test('cheap finds trigger the detector, survive a save and sell alongside origin
   }
   state.treasureCargo[0] = 1
   const saved = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
-  assert.ok(cheap.every(item => saved.terrain.collected.has(item.id)))
-  const total = cheap.reduce((sum,item) => sum + game.treasures[item.treasure].value, 110)
+  assert.ok(finds.every(item => saved.terrain.collected.has(item.id)))
+  const total = finds.reduce((sum,item) => sum + game.treasures[item.treasure].value, 110)
   assert.equal(game.exchangeTreasures(saved),total)
   assert.equal(game.exchangeTreasures(saved),0)
+})
+
+test('an out-of-range artifact does not mask a capsule within its original radius', () => {
+  const state = game.createGame(5)
+  const origin = {x:0,y:0,z:0}
+  const aim = {x:1,y:0,z:0}
+  const artifact = {id:1,x:4.33,y:0,z:0,treasure:0}
+  const capsule = {id:2,x:4.79,y:0,z:0,capsule:0}
+  state.terrain.detectorTargets.splice(0,Infinity,artifact,capsule)
+  assert.equal(game.detectTreasure(state,origin,aim).capsule,true)
+  capsule.x = 4.81
+  assert.equal(game.detectTreasure(state,origin,aim),null)
+  artifact.x = 4.31
+  assert.equal(game.detectTreasure(state,origin,aim).capsule,false)
+  assert.equal(game.detectorInterval(4.32,1,false),game.detectorInterval(4.8,1,true))
 })

@@ -822,7 +822,7 @@
     const signal = rules.detectTreasure(state, camera.position, ray);
     if (!signal) lastDetectorPing = -Infinity;
     if (signal && !muted && audio?.state === 'running' &&
-      now - lastDetectorPing >= rules.detectorInterval(signal.distance,signal.facing) * 1000) {
+      now - lastDetectorPing >= rules.detectorInterval(signal.distance,signal.facing,signal.capsule) * 1000) {
       fieldEffects?.detectorPing(signal.strength,signal.capsule);
       lastDetectorPing = now;
     }

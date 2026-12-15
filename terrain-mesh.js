@@ -130,6 +130,26 @@ function makeTerrainMeshes(scene, applySkyExposure) {
       part(new T.CylinderGeometry(0.48,0.48,0.21,16),steel,0,0,0.1).rotation.x = Math.PI/2;
       part(new T.BoxGeometry(0.06,0.37,0.04),rubber,0,0.15,0.22);
       part(new T.BoxGeometry(0.26,0.06,0.04),rubber,0.1,0,0.22);
+    } else if (kind === 10) {
+      part(new T.TorusGeometry(0.16,0.055,6,14),gold,0,0.56,0);
+      part(new T.CylinderGeometry(0.24,0.55,0.85,16),gold,0,0,0);
+      part(new T.CylinderGeometry(0.6,0.63,0.12,16),gold,0,-0.43,0);
+      part(new T.SphereGeometry(0.16,10,8),steel,0,-0.56,0);
+    } else if (kind === 11) {
+      part(new T.CylinderGeometry(0.73,0.73,0.24,24),gold,0,0,0);
+      part(new T.CylinderGeometry(0.62,0.62,0.04,24),rubber,0,0.13,0);
+      for (const sign of [-1,1]) {
+        part(new T.ConeGeometry(0.12,0.53,4),sign > 0 ? red : steel,0,0.19,sign*0.26).rotation.x = sign*Math.PI/2;
+      }
+    } else if (kind === 12) {
+      for (const sign of [-1,1]) {
+        part(new T.BoxGeometry(0.27,0.72,0.09),red,sign*0.16,0.45,0).rotation.z = -sign*0.36;
+      }
+      part(new T.CylinderGeometry(0.49,0.49,0.12,20),gold,0,-0.3,0).rotation.x = Math.PI/2;
+      part(new T.TorusGeometry(0.38,0.035,5,20),wood,0,-0.3,0.06);
+    } else if (kind === 13) {
+      part(new T.SphereGeometry(0.34,14,10),steel,0,0.49,0).scale.set(0.84,1.21,0.32);
+      part(new T.CylinderGeometry(0.054,0.093,1.12,8),steel,0,-0.34,0);
     }
     return cache;
   }
