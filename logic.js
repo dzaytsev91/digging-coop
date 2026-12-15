@@ -273,6 +273,7 @@ const Excavation = (() => {
         }
       }
     }
+    if (!sharedTerrain) state.terrain.settle();
     if (data.version < 3) {
       const previousFinds = new Set((data.version === 1 ? data.removed : data.collected) || []);
       formerCapsules.forEach(({x, depth, z}, index) => {

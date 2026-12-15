@@ -2,8 +2,7 @@
 
 function makeTerrainMeshes(scene, applySkyExposure) {
   const T = THREE;
-  const { edge, layers, chunkSize } = Soil;
-  const grid = 8;
+  const { edge, layers, chunkSize, grid } = Soil;
   const spacing = 1 / grid;
   const chunks = new Map();
   const minerals = new Map();

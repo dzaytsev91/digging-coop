@@ -11,7 +11,7 @@ test('resources can be exchanged for a working battery upgrade', () => {
     .filter(deposit => deposit.mineral === 2).slice(0, 6)
   assert.equal(coal.length, 6)
   for (const deposit of coal) {
-    state.terrain.cut({ x: deposit.x, y: deposit.y + 0.48, z: deposit.z, radius: 0.76 })
+    state.terrain.cut({ x: deposit.x, y: deposit.y + 0.48, z: deposit.z, radius: 0.54 })
     assert.equal(excavate(state, { deposit }).status, 'ore')
   }
   assert.ok(exchange(state) >= upgrades.battery.costs[0])

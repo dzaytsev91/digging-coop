@@ -11,7 +11,23 @@ const Soil = (() => {
   const supportLayer = supportWidth ** 2;
   const supportId = (x,y,z) => x + supportWidth*z + supportLayer*y;
 
+  // Older saves store 25 cm cells. New collapses use the exact sample grid of the mesh.
+  const grid = 8;
+  const width = size * grid + 1;
+  const bottom = layers * grid;
+  const fineBase = supportLayer * supportDepth;
+  const cellLimit = fineBase + width * width * (bottom + 1);
+  const fineId = (column, depth) => fineBase + column * (bottom + 1) + depth;
+
   function supportCenter(id) {
+    if (id >= fineBase) {
+      const column = Math.floor((id - fineBase) / (bottom + 1));
+      return {
+        x: (column % width) / grid - edge,
+        y: -((id - fineBase) % (bottom + 1)) / grid,
+        z: Math.floor(column / width) / grid - edge,
+      };
+    }
     return {
       x: (id % supportWidth + 0.5) * supportStep - edge,
       y: -(Math.floor(id/supportLayer) + 0.5) * supportStep,
@@ -19,59 +35,74 @@ const Soil = (() => {
     };
   }
 
-  function detachedRock(density, edit) {
-    // Sample around the new cut. Rock reaching the edge of this region keeps its support.
-    const area = bounds(edit,2);
-    const x0 = Math.max(0,Math.floor((area.xMin+edge)/supportStep));
-    const x1 = Math.min(supportWidth-1,Math.floor((area.xMax+edge)/supportStep));
-    const y0 = Math.max(0,Math.floor(-area.yMax/supportStep));
-    const y1 = Math.min(supportDepth-1,Math.floor(-area.yMin/supportStep));
-    const z0 = Math.max(0,Math.floor((area.zMin+edge)/supportStep));
-    const z1 = Math.min(supportWidth-1,Math.floor((area.zMax+edge)/supportStep));
-    if (x1 < x0 || y1 < y0 || z1 < z0) return [];
-    const width = x1-x0+1, length = z1-z0+1, height = y1-y0+1;
-    const layer = width*length;
-    const rock = new Uint8Array(layer*height);
-    const queue = new Int32Array(rock.length);
-    let tail = 0;
-    function anchor(id) {
-      if (rock[id] !== 1) return;
-      rock[id] = 2;
-      queue[tail++] = id;
-    }
+  // Store solid vertical runs only in columns touched by digging. An untouched
+  // column reaches bedrock, as does the bottom run of every edited column.
+  function supportGraph(density) {
+    const columns = new Map();
+    const neighbors = [-1, 1, -width, width];
 
-    for (let y=0;y<height;y++) {
-      for (let z=0;z<length;z++) {
-        for (let x=0;x<width;x++) {
-          const px = (x+x0+.5)*supportStep-edge;
-          const py = -(y+y0+.5)*supportStep;
-          const pz = (z+z0+.5)*supportStep-edge;
-          if (density(px,py,pz) <= .012) continue;
-          const id = x + z*width + y*layer;
-          rock[id] = 1;
-          if (!x || x === width-1 || !z || z === length-1 ||
-              (y === 0 && y0 > 0) || y === height-1) anchor(id);
+    function update(area) {
+      const first = Math.max(1, Math.ceil(-area.yMax * grid));
+      const last = Math.min(bottom, Math.floor(-area.yMin * grid));
+      if (first > last) return;
+      const x0 = Math.max(1, Math.ceil((area.xMin + edge) * grid));
+      const z0 = Math.max(1, Math.ceil((area.zMin + edge) * grid));
+      const x1 = Math.min(width - 2, Math.floor((area.xMax + edge) * grid));
+      const z1 = Math.min(width - 2, Math.floor((area.zMax + edge) * grid));
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          const column = x + z * width;
+          const previous = columns.get(column) ?? [{first: 1, last: bottom}];
+          const runs = [];
+          for (const run of previous) {
+            let start = run.first;
+            for (let d = Math.max(first, start); d <= Math.min(last, run.last); d++) {
+              if (density(x / grid - edge, -d / grid, z / grid - edge) > 0) continue;
+              if (start < d) runs.push({column, first: start, last: d - 1});
+              start = d + 1;
+            }
+            if (start <= run.last) runs.push({column, first: start, last: run.last});
+          }
+          if (runs.length !== 1 || runs[0].first !== 1) columns.set(column, runs);
         }
       }
     }
-    for (let head=0;head<tail;head++) {
-      const id = queue[head];
-      const x = id % width;
-      const z = Math.floor(id/width) % length;
-      if (x) anchor(id-1);
-      if (x < width-1) anchor(id+1);
-      if (z) anchor(id-width);
-      if (z < length-1) anchor(id+width);
-      if (id >= layer) anchor(id-layer);
-      if (id+layer < rock.length) anchor(id+layer);
+
+    function detach() {
+      const queue = [];
+      for (const runs of columns.values()) {
+        for (const run of runs) {
+          run.supported = run.last === bottom || neighbors.some(offset => !columns.has(run.column + offset));
+          if (run.supported) queue.push(run);
+        }
+      }
+      for (let i = 0; i < queue.length; i++) {
+        const run = queue[i];
+        for (const offset of neighbors) {
+          const adjacent = columns.get(run.column + offset);
+          if (!adjacent) continue;
+          for (const other of adjacent) {
+            if (other.supported || other.last < run.first || other.first > run.last) continue;
+            other.supported = true;
+            queue.push(other);
+          }
+        }
+      }
+      const cells = [];
+      for (const [column, runs] of columns) {
+        for (let i = runs.length - 1; i >= 0; i--) {
+          const run = runs[i];
+          if (run.supported) continue;
+          for (let d = run.first; d <= run.last; d++) cells.push(fineId(column, d));
+          runs.splice(i, 1);
+        }
+      }
+      return cells;
     }
-    const detached = [];
-    for (let id=0;id<rock.length;id++) {
-      if (rock[id] !== 1) continue;
-      detached.push(supportId(id%width+x0,Math.floor(id/layer)+y0,Math.floor(id/width)%length+z0));
-    }
-    return detached;
+
+    return {update, detach};
   }
+
   const minerals = [
     { key: 'stone', name: 'Камень', value: 4, color: '#b7b1a3', dark: '#635f5b' },
     { key: 'coal', name: 'Уголь', value: 7, color: '#665f70', dark: '#25232e' },
@@ -212,7 +243,7 @@ const Soil = (() => {
     };
     const extra = supportStep/2 + padding;
     if (Array.isArray(edit.collapsed)) for (const id of edit.collapsed) {
-      if (!Number.isInteger(id) || id < 0 || id >= supportLayer*supportDepth) continue;
+      if (!Number.isInteger(id) || id < 0 || id >= cellLimit) continue;
       const {x,y,z} = supportCenter(id);
       area.xMin = Math.min(area.xMin,x-extra); area.xMax = Math.max(area.xMax,x+extra);
       area.yMin = Math.min(area.yMin,y-extra); area.yMax = Math.max(area.yMax,y+extra);
@@ -231,6 +262,8 @@ const Soil = (() => {
     const collected = new Set();
     const buckets = new Map();
     const collapsed = new Set();
+    const support = supportGraph(density);
+    let indexedCuts = 0;
     const deposits = new Map();
     const treasures = [];
     const detectorTargets = [];
@@ -304,12 +337,22 @@ const Soil = (() => {
     const cellAt = (x,y,z) => supportId(Math.floor((x+edge)/supportStep),
       Math.floor(-y/supportStep),Math.floor((z+edge)/supportStep));
 
-    function collapse(cells, area) {
-      for (const id of cells) {
-        if (Number.isInteger(id) && id >= 0 && id < supportLayer*supportDepth) collapsed.add(id);
-      }
+    function removeLooseOre(area) {
       for (const ore of nearby(area)) {
-        if (ore.mineral !== undefined && collapsed.has(cellAt(ore.x,ore.y,ore.z))) collect(ore.id);
+        if (ore.mineral === undefined) continue;
+        const {x, y, z, radius} = ore;
+        if (density(x, y, z) > 0) continue;
+        // Test within the irregular stone, so a nearby wall across a gap cannot hold it up.
+        const reach = radius * 0.75;
+        const attached = directions.some(([dx, dy, dz]) =>
+          density(x + dx * reach, y + dy * reach, z + dz * reach) > 0);
+        if (!attached) collect(ore.id);
+      }
+    }
+
+    function collapse(cells) {
+      for (const id of cells) {
+        if (Number.isInteger(id) && id >= 0 && id < cellLimit) collapsed.add(id);
       }
     }
 
@@ -327,19 +370,26 @@ const Soil = (() => {
           }
         }
       }
-      if (Array.isArray(edit.collapsed) && edit.collapsed.length) collapse(edit.collapsed,area);
+      if (Array.isArray(edit.collapsed)) collapse(edit.collapsed);
+      removeLooseOre(bounds(edit, 0.65));
       return area;
     }
 
+    function settle() {
+      if (indexedCuts === cuts.length) return;
+      for (; indexedCuts < cuts.length; indexedCuts++) support.update(bounds(cuts[indexedCuts], 0.22));
+      const cells = support.detach();
+      if (!cells.length) return;
+      const edit = cuts.at(-1);
+      edit.collapsed = (edit.collapsed ?? []).concat(cells);
+      collapse(cells);
+      removeLooseOre(bounds(edit, 0.65));
+    }
+
     function excavate(edit) {
-      const area = cut(edit);
-      if (cuts.length < 2) return area;
-      const cells = detachedRock(density,edit);
-      if (!cells.length) return area;
-      edit.collapsed = cells;
-      const affected = bounds(edit,0.22);
-      collapse(cells,affected);
-      return affected;
+      cut(edit);
+      settle();
+      return bounds(edit, 0.22);
     }
 
     function bedrock(x, y, z) {
@@ -350,7 +400,9 @@ const Soil = (() => {
       if (y > 0) return -y;
       if (Math.abs(x) >= edge + 0.001 || Math.abs(z) >= edge + 0.001 || y < -layers) return -0.00001;
       if (collapsed.size && Math.abs(x) < edge && Math.abs(z) < edge && y > -layers &&
-          collapsed.has(cellAt(x,y,z))) return -0.125;
+          (collapsed.has(cellAt(x,y,z)) || collapsed.has(fineId(
+            Math.round((x + edge) * grid) + width * Math.round((z + edge) * grid),
+            Math.round(-y * grid))))) return -0.125;
       let solid = -y;
       const edits = buckets.get(key(chunk(x), chunk(y), chunk(z)));
       if (!edits || bedrock(x, y, z) >= 0.04) return solid;
@@ -410,10 +462,10 @@ const Soil = (() => {
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
 
-    return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, collect, migrate };
+    return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

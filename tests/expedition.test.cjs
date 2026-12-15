@@ -64,3 +64,40 @@ test('undercutting an isolated pillar removes its rock and mounted lamp across s
   assert.ok(reopened.terrain.density(0,-.18,0)<0)
   assert.equal(reopened.placedLamps.length,0)
 })
+
+test('undermined ore disappears after a cut, replay and loading an older shaft', () => {
+  const state = game.createGame(5)
+  const ore = state.terrain.depositAt(0, 1, 0)
+  const {x, y, z} = ore
+  const edit = {x, y, z, radius: 0.6}
+  state.terrain.excavate(edit)
+  assert.equal(state.terrain.depositAt(0, 1, 0), undefined)
+  assert.equal(game.excavate(state, {deposit: ore}).status, 'empty')
+  assert.equal(game.cargoCount(state), 0)
+  const peer = game.createGame(5)
+  peer.terrain.cut(JSON.parse(JSON.stringify(edit)))
+  assert.ok(peer.terrain.collected.has(ore.id))
+  const restored = game.restore({version: 7, seed: 5, cuts: [{x, y, z, radius: 0.6}]})
+  assert.equal(restored.terrain.depositAt(0, 1, 0), undefined)
+})
+
+test('a long floating pillar falls across chunk boundaries, including on old saves', () => {
+  const state = game.createGame(5)
+  const {terrain} = state
+  for (let y = -0.25; y > -4.6; y -= 0.5) {
+    for (let i = 0; i < 12; i++) {
+      const angle = i * Math.PI / 6
+      terrain.cut({x: Math.cos(angle), y, z: Math.sin(angle), radius: 0.64})
+    }
+  }
+  assert.ok(terrain.density(0,-0.5,0) > 0)
+  const end = {x: 0, y: -4.7, z: 0, radius: 0.86}
+  const old = JSON.parse(JSON.stringify(game.serialize(state)))
+  old.cuts.push({...end})
+  terrain.excavate(end)
+  for (const ground of [terrain, game.restore(old).terrain, game.restore(game.serialize(state)).terrain]) {
+    assert.ok(ground.density(0,-0.5,0) < 0)
+    assert.ok(ground.density(0,-3.5,0) < 0)
+    assert.ok(ground.density(0,-6,0) > 0)
+  }
+})
