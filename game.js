@@ -45,7 +45,7 @@
   let dayStartedAt = null;
   let lastHud = 0;
   let minuteOnHud = -1;
-  let lockWanted = false;
+  let lockAcquired = false;
   let coopPlayer = null;
   let coopName = '';
   let rosterText = '';
@@ -346,7 +346,7 @@
     ui.hud.hidden = next !== 'play';
     for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
-      lockWanted = false;
+      lockAcquired = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
     }
     if (next === 'pause') ui.resume.focus({ preventScroll: true });
@@ -364,11 +364,10 @@
     drawHud();
     save();
     if (touch || !ui.view.requestPointerLock) return;
-    lockWanted = true;
     try {
-      ui.view.requestPointerLock()?.catch(() => { lockWanted = false; });
+      ui.view.requestPointerLock()?.catch(() => { lockAcquired = false; });
     } catch {
-      lockWanted = false;
+      lockAcquired = false;
     }
   }
 
@@ -1076,8 +1075,10 @@
 
   const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   document.addEventListener('keydown', event => {
+    const escape = event.key === 'Escape' || event.code === 'Escape';
+    if (escape && (event.repeat || event.isComposing)) return;
     if (screen === 'chat') {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (escape) {
         event.preventDefault();
         closeChat();
       }
@@ -1094,7 +1095,7 @@
       else begin();
       return;
     }
-    if (event.code === 'Escape') {
+    if (escape) {
       if (screen === 'play') show('pause');
       else if (screen === 'shop' || screen === 'inventory') show('pause');
       else if (screen === 'evacuation' && !rescuePending) show('pause');
@@ -1124,11 +1125,12 @@
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === ui.view) {
       if (screen !== 'play') document.exitPointerLock();
-    } else if (lockWanted && screen === 'play') {
+      else lockAcquired = true;
+    } else if (lockAcquired && screen === 'play') {
       show('pause');
     }
   });
-  document.addEventListener('pointerlockerror', () => { lockWanted = false; });
+  document.addEventListener('pointerlockerror', () => { lockAcquired = false; });
   window.addEventListener('blur', () => {
     if (screen === 'play') show('pause');
   });
