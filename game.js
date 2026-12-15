@@ -1021,16 +1021,24 @@
     chatLog.append(row);
     if (chatLog.childElementCount > 50) chatLog.firstElementChild.remove();
     if (mine || atBottom) chatLog.scrollTop = chatLog.scrollHeight;
-    const recent = row.cloneNode(true);
-    if (mine) recent.firstElementChild.textContent = 'Вы';
-    if (!history) {
-      recent.classList.add('chat-new');
-      recent.addEventListener('animationend', () => recent.classList.remove('chat-new'), {once:true});
-    }
+    if (history) return;
+    const recent = document.createElement('div');
+    recent.className = 'chat-new';
+    const line = row.cloneNode(true);
+    line.className = 'chat-line';
+    if (mine) line.firstElementChild.textContent = 'Вы';
+    recent.append(line);
     preview.append(recent);
     if (preview.childElementCount > 3) preview.firstElementChild.remove();
     preview.hidden = false;
-    if (history || mine || screen === 'chat') return;
+    const fade = recent.animate([{opacity:1}, {opacity:0}], {
+      delay:5000, duration:600, easing:'ease-out', fill:'forwards',
+    });
+    fade.onfinish = () => {
+      recent.remove();
+      preview.hidden = !preview.childElementCount;
+    };
+    if (mine || screen === 'chat') return;
     ui['chat-count'].textContent = ++unread > 99 ? '99+' : String(unread);
     ui['chat-count'].hidden = false;
   }
