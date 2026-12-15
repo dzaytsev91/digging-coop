@@ -150,6 +150,7 @@
 
   function roomSnapshot(snapshot, account, rejectedDigs) {
     if (Number.isFinite(snapshot.dayElapsedMs)) dayStartedAt = performance.now()-snapshot.dayElapsedMs;
+    const firstJoin = !coopPlayer;
     coopName = account.name;
     if (!coopPlayer || rescuePending) {
       coopPlayer = account.id;
@@ -185,6 +186,7 @@
       rescuePending = false;
       show('pause');
     }
+    for (const message of snapshot.chat ?? []) receiveChat(message,firstJoin);
     roomPlayers(snapshot.players);
   }
 
@@ -994,16 +996,20 @@
   });
 
   let unread = 0;
-  let previewTimer;
+  let lastChatSeq = 0;
   const chatInput = ui['chat-input'];
   const chatLog = ui['chat-log'];
   const preview = ui['chat-preview'];
 
-  function receiveChat(message) {
+  function receiveChat(message, history = false) {
     if (message.type === 'chatError') {
       ui['chat-status'].textContent = message.error;
       ui['chat-status'].hidden = false;
       return;
+    }
+    if (message.seq !== undefined) {
+      if (message.seq <= lastChatSeq) return;
+      lastChatSeq = message.seq;
     }
     const mine = message.from === coopPlayer;
     const atBottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 32;
@@ -1015,20 +1021,19 @@
     chatLog.append(row);
     if (chatLog.childElementCount > 50) chatLog.firstElementChild.remove();
     if (mine || atBottom) chatLog.scrollTop = chatLog.scrollHeight;
-    if (mine || screen === 'chat') return;
+    preview.append(row.cloneNode(true));
+    if (preview.childElementCount > 3) preview.firstElementChild.remove();
+    preview.hidden = false;
+    if (history || mine || screen === 'chat') return;
     ui['chat-count'].textContent = ++unread > 99 ? '99+' : String(unread);
     ui['chat-count'].hidden = false;
-    preview.replaceChildren(row.cloneNode(true));
-    preview.hidden = false;
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => { preview.hidden = true; }, 6500);
   }
 
   function openChat() {
     if (!Coop.room || screen !== 'play') return;
     show('chat');
     unread = 0;
-    ui['chat-count'].hidden = preview.hidden = true;
+    ui['chat-count'].hidden = true;
     chatLog.scrollTop = chatLog.scrollHeight;
     chatInput.focus({preventScroll:true});
   }

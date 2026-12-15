@@ -224,9 +224,17 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px #0004;
   background: #141e1bf5; overflow-wrap: anywhere;
 }
-#chat-preview { bottom: 205px; padding: 10px 14px; font-size: .85rem; }
-#chat-preview > div { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-#chat { z-index: 5; bottom: 24px; display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 10px; padding: 14px; max-height: calc(100% - 100px); }
+#chat-preview {
+  left: 0; bottom: calc(100% + 10px); width: min(335px, 36vw); padding: 9px 12px;
+  background: #101915d9; font-size: .85rem; line-height: 1.4; pointer-events: none;
+}
+#chat-preview > div { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#chat-preview > div + div { margin-top: 5px; }
+#chat-preview > div:last-child { -webkit-line-clamp: 5; }
+#chat-preview > div:not(:last-child) { opacity: .8; }
+#chat-preview .chat-self { color: var(--accent); }
+#chat-retention { font-size: .74rem; color: var(--muted); }
+#chat { z-index: 5; bottom: 24px; display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; gap: 10px; padding: 14px; max-height: calc(100% - 100px); }
 #chat .panel-head { margin: 0; }
 #close-chat { padding: 5px 9px; }
 #chat-log { height: min(32vh, 260px); overflow-y: auto; overscroll-behavior: contain; font-size: .9rem; line-height: 1.45; }
@@ -240,8 +248,13 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 #chat-input:focus { outline: 1px solid var(--mint); }
 #chat-send { font-size: .85rem; padding: 8px 12px; }
 @media (pointer: coarse), (max-width: 600px) {
-  #chat, #chat-preview { left: 12px; width: min(390px, calc(100% - 24px)); }
+  #chat { left: 12px; width: min(390px, calc(100% - 24px)); }
   #chat { bottom: 12px; padding: 10px; }
   #open-chat kbd { display: none; }
-  #chat-preview { bottom: 280px; }
+  #chat-preview { width: min(340px, 43vw); padding: 7px; font-size: .76rem; }
+  #chat-preview > div:last-child { -webkit-line-clamp: 4; }
+}
+@media (max-height: 620px) {
+  #chat-preview > div:not(:last-child) { -webkit-line-clamp: 1; }
+  #chat-preview > div:last-child { -webkit-line-clamp: 3; }
 }

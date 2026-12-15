@@ -53,11 +53,12 @@ function aim(terrain, pose, range, depositId) {
 
 function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {}) {
   const rooms = new Map();
+  const chatLimit = 50;
   const dirtyRooms = new Set();
   let saveTimer, database, writeRoom;
   function roomFrom(id, seed, saved = {}) {
     const shared = rules.restore(saved.shared ?? {version:7,seed,charge:48});
-    const room = {id,shared, players:new Map(), revision:saved.revision ?? 0,rosterDirty:true,
+    const room = {id,shared, chat:(saved.chat ?? []).slice(-chatLimit), players:new Map(), revision:saved.revision ?? 0,rosterDirty:true,
       updatedAt:saved.updatedAt ?? Date.now(),dayStartedAt:null,emptySince:null};
     for (const [token,entry] of saved.members ?? []) {
       room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
@@ -103,7 +104,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     try {
       for (const room of dirtyRooms) {
         writeRoom.run(room.id,JSON.stringify({
-          shared:rules.serialize(room.shared),revision:room.revision,updatedAt:room.updatedAt,
+          shared:rules.serialize(room.shared),chat:room.chat,revision:room.revision,updatedAt:room.updatedAt,
           members:[...room.players].map(([token,player]) => [token, {
             id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
             lastDig:player.lastDig,digReceipts:[...player.digReceipts],
@@ -160,7 +161,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
 
   function snapshot(room) {
     const {shared} = room;
-    return { revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
+    return { chat:room.chat, revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
       collected:[...shared.terrain.collected], lamps:shared.placedLamps, found:shared.found,
       won:shared.won, players:roster(room), dayElapsedMs:performance.now()-room.dayStartedAt };
   }
@@ -418,7 +419,11 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
         player.chatTimes = (player.chatTimes ?? []).filter(time => now - time < 3000);
         if (player.chatTimes.length >= 5) return reject('Слишком часто. Повторите через пару секунд');
         player.chatTimes.push(now);
-        return broadcast(room,{type:'chat',from:player.id,name:player.name,text});
+        const entry = {type:'chat',seq:(room.chat.at(-1)?.seq ?? 0)+1,from:player.id,name:player.name,text};
+        room.chat.push(entry);
+        if (room.chat.length > chatLimit) room.chat.shift();
+        persist(room);
+        return broadcast(room,entry);
       }
       if (message.type === 'pose') return updatePose(room,player,message.pose);
       if (message.type === 'syncDigs' && Array.isArray(message.actions)) {

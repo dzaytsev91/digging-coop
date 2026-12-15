@@ -209,6 +209,9 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     const joined = await client.next('joined')
     token = joined.token
     playerId = joined.player.id
+    assert.deepEqual(joined.snapshot.chat,[])
+    client.send({type:'chat',text:'Копаем вместе'})
+    const chat = await client.next('chat')
     client.send({type:'action',id:1,action:savedDig})
     assert.equal((await client.next('result')).result.status,'dug')
     await server.shutdown()
@@ -222,6 +225,7 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     const restored = await client.next('joined')
     assert.equal(restored.player.id,playerId)
     assert.equal(restored.player.name,'Крот')
+    assert.deepEqual(restored.snapshot.chat,[chat])
     assert.equal(restored.player.charge,47)
     assert.equal(restored.snapshot.cuts.length,1)
     client.send({type:'syncDigs',actions:[{...savedDig,age:0}]})
@@ -353,6 +357,10 @@ test('chat messages use the joined nickname and stay inside their room', async (
     assert.equal((await one.next('chat')).text,'<b>Иду!</b>')
     for (let i=0;i<5;i++) one.send({type:'chat',text:'спам'})
     assert.ok((await one.next('chatError')).error)
+    for (const c of [one,other]) c.send({type:'syncDigs',actions:[]})
+    const history = (await one.next('synced')).snapshot.chat
+    assert.deepEqual(history.slice(0,2).map(m => m.text),['Нашла золото!','<b>Иду!</b>'])
+    assert.deepEqual((await other.next('synced')).snapshot.chat.map(m => m.text),['Другая шахта'])
   } finally {
     clients.forEach(c => c.socket.terminate())
     await server.shutdown()
