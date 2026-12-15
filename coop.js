@@ -209,13 +209,14 @@ const Coop = (() => {
   }
 
   function action(data) {
-    if (online && !ready(active) && data.type === 'dig') {
+    const replayable = data.type === 'dig' || data.type === 'land';
+    if ((online && !ready(active) && replayable) || (!online && data.type === 'land')) {
       const queued = queueDig(data);
-      abortConnection?.();
+      if (online) abortConnection?.();
       if (queued) return Promise.resolve({result:{status:'queued'}});
     }
     if (!online || !ready(active)) return Promise.reject(new Error('Связь с комнатой потеряна'));
-    const action = data.type === 'dig' ? queueDig(data) : data;
+    const action = replayable ? queueDig(data) : data;
     if (!action) return Promise.reject(new Error('Ждём подтверждения раскопок'));
     return new Promise((resolve,reject) => {
       const id = ++counter;

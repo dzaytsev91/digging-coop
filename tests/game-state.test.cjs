@@ -60,3 +60,34 @@ test('rescue forfeits all cargo and shovel charge and saves a safe surface posit
   assert.equal(saved.position.vy, 0)
   assert.ok(recharge(saved, true))
 })
+
+test('falls damage only beyond 8 m, medkits heal and fatal landings lose only ore', () => {
+  const rules = require('../logic.js')
+  const s = createGame(5)
+  assert.equal(s.health,100)
+  assert.equal(rules.land(s,8).damage,0)
+  assert.equal(rules.land(s,8.01).damage,1)
+  assert.equal(rules.land(s,12).damage,20)
+  assert.equal(restore(serialize(s)).health,79)
+  assert.equal(restore({version:7,seed:5}).health,100)
+  assert.equal(rules.heal(s),false)
+  s.credits = 30
+  assert.ok(rules.heal(s))
+  assert.equal(s.health,100)
+  assert.equal(rules.heal(s),false)
+  assert.equal(s.credits,15)
+  s.cargo[1] = 3
+  s.treasureCargo[0] = 1
+  const charge = s.charge
+  assert.equal(rules.land(s,27.99).dead,false)
+  assert.equal(s.health,1)
+  assert.equal(s.cargo[1],3)
+  assert.equal(rules.land(s,9).dead,true)
+  assert.deepEqual(s.position,rules.spawn)
+  assert.equal(s.health,100)
+  assert.equal(s.cargo[1],0)
+  assert.equal(s.treasureCargo[0],1)
+  assert.equal(s.charge,charge)
+  assert.equal(s.credits,15)
+  assert.equal(rules.land(s,28).dead,true)
+})

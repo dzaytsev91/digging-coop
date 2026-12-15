@@ -247,3 +247,33 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('landing receipts prevent repeated damage and health belongs to one player', async () => {
+  const server = createCoopServer()
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const base = 'http://127.0.0.1:' + server.address().port
+  const clients = [1,2].map(() => connect(base.replace('http:', 'ws:') + '/ws',base))
+  try {
+    await Promise.all(clients.map(c => c.open))
+    const [one,two] = clients
+    one.send({type:'create'})
+    const {id} = await one.next('created')
+    for (const c of clients) {
+      c.send({type:'join',room:id})
+      assert.equal((await c.next('joined')).player.health,100)
+    }
+    const action = {type:'land',height:14,digId:'1'.repeat(32),pose:{...require('../logic.js').spawn,y:-14}}
+    one.send({type:'action',id:1,action})
+    assert.equal((await one.next('result')).player.health,70)
+    for (const c of clients) c.send({type:'syncDigs',actions:c===one ? [{...action,age:10}] : []})
+    assert.equal((await one.next('synced')).player.health,70)
+    assert.equal((await two.next('synced')).player.health,100)
+    one.send({type:'action',id:2,action:{...action,digId:'2'.repeat(32),height:22}})
+    const {player} = await one.next('result')
+    assert.equal(player.health,100)
+    assert.deepEqual(player.position,require('../logic.js').spawn)
+  } finally {
+    clients.forEach(c => c.socket.terminate())
+    await server.shutdown()
+  }
+})

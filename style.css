@@ -59,7 +59,7 @@ h2 { font-size: clamp(2.15rem, 5vw, 3.2rem); line-height: 1; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .panel-head h2 { margin-top: 6px; }
 .samples { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 0; margin: 9px 0 15px; border-bottom: 1px solid var(--line); }
-#samples { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: .8rem; margin-top: 5px; }
+#samples, #treasure-samples { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: .8rem; margin-top: 5px; }
 #upgrades { margin-top: 11px; }
 .upgrade { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 12px 0; }
 .upgrade strong { display: block; margin-bottom: 4px; }
@@ -149,6 +149,9 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 .gear .meter b { font-size: .7rem; }
 .meter-track { width: 14px; height: 65px; position: relative; }
 .meter-track meter { position: absolute; left: 50%; top: 50%; width: 65px; height: 10px; margin: 0; transform: translate(-50%, -50%) rotate(-90deg); }
+#inventory-items { max-height: 55vh; overflow-y: auto; }
+#health::-webkit-meter-optimum-value { background: #ff8478; }
+#health::-moz-meter-bar { background: #ff8478; }
 #fuel::-webkit-meter-optimum-value { background: var(--accent); }
 .supplies { display: grid; gap: 8px; align-content: end; }
 .supplies small { font-size: .67rem; letter-spacing: .05em; }

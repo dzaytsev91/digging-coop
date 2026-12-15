@@ -124,9 +124,16 @@ const Soil = (() => {
     { key: 'ring', name: 'Золотое кольцо', value: 255, color: '#ffd56c', radius: 0.25 },
     { key: 'brooch', name: 'Брошь с изумрудом', value: 380, color: '#8de7bf', radius: 0.29 },
     { key: 'chest', name: 'Сундук с монетами', value: 590, color: '#dfa765', radius: 0.43 },
+    { key: 'can', name: 'Мятая банка колы', value: 2, color: '#ed7060', radius: 0.26 },
+    { key: 'boot', name: 'Старый ботинок', value: 1, color: '#c08863', radius: 0.32 },
+    { key: 'key', name: 'Ржавый ключ', value: 5, color: '#c59b72', radius: 0.24 },
+    { key: 'nut', name: 'Тяжёлая гайка', value: 3, color: '#acb7bd', radius: 0.23 },
+    { key: 'horseshoe', name: 'Подкова', value: 7, color: '#c1cace', radius: 0.29 },
+    { key: 'watch', name: 'Сломанные часы', value: 9, color: '#dcc796', radius: 0.25 },
   ];
   const caches = [
     [5,0], [14,1], [24,0], [35,1], [46,2], [57,3], [68,1], [79,2], [90,3], [101,2], [109,3],
+    [8,4], [11,5], [20,6], [28,7], [33,4], [40,8], [49,5], [60,9], [73,7], [85,6], [98,4],
   ];
 
   const bands = [
@@ -253,8 +260,7 @@ const Soil = (() => {
   }
 
   function depositChance(depth) {
-    const base = depth === 0 ? 0.13 : depth < 30 ? 0.28 : 0.22;
-    return base * 2.372565;
+    return 0.6643182 * 0.7 ** Math.floor(depth / 10);
   }
 
   function create(seed, capsules) {
@@ -293,22 +299,27 @@ const Soil = (() => {
 
     for (let depth = 0; depth < layers - 1; depth++) {
       const { ores } = bandAtDepth(depth);
-      const chance = depositChance(depth);
+      // Count guaranteed deposits towards the layer budget, even in the deepest bands.
+      const guaranteed = depth < 2 ? 20 : ores.length;
+      const cells = 23 * 23;
+      const chance = (depositChance(depth) * cells - guaranteed) / (cells - guaranteed);
+      const veinZ = noise(0,depth,0,seed ^ 731) < 0.5 ? -6 : 6;
+      const veinX = Math.floor(noise(0,depth,0,seed ^ 439) * (24 - ores.length)) - 11;
       const early = earlyMinerals.filter(ore => depth < ore.usualDepth);
-      const coalLayer = depth >= 10 && depth < 20;
-      const coalShare = 0.80 / (1 - early.reduce((sum, ore) => sum + ore.chance, 0));
+      const coalLayer = depth >= 10 && depth < 30;
+      const coalShare = (depth < 20 ? 0.80 : 0.90) / (1 - early.reduce((sum, ore) => sum + ore.chance, 0));
       for (let z = -11; z < 12; z++) {
         for (let x = -11; x < 12; x++) {
           const roll = noise(x, depth, z, seed);
           const starterVein = depth < 2 && x >= -2 && x <= 2 && z >= -1 && z <= 2;
-          const guideVein = (z === 0 || z === 2) && x >= -1 && x < ores.length - 1;
+          const guideVein = depth >= 2 && z === veinZ && x >= veinX && x < veinX + ores.length;
           if (roll >= chance && !starterVein && !guideVein) continue;
           const mix = noise(x, depth, z, seed ^ 0x7f4a7c13);
-          const index = guideVein ? x + 1 :
+          const index =
             mix < 0.49 ? ores.length - 1 : Math.floor((mix - 0.49) / 0.51 * ores.length);
           const rare = earlyMineralAt(noise(x, depth, z, seed ^ 0x2be2a5c9), early);
           const ordinary = coalLayer ? (mix < coalShare ? 1 : 0) : ores[index];
-          addDeposit(x, depth, z, { mineral: rare ?? ordinary });
+          addDeposit(x, depth, z, { mineral: guideVein ? ores[x - veinX] : rare ?? ordinary });
         }
       }
     }

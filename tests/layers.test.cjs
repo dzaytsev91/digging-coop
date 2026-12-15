@@ -68,3 +68,26 @@ test('cargo from before mineral bands preserves its mineral types and quantities
   }
   assert.equal(game.cargoCount(state), 4)
 })
+
+test('mineral density drops by 30 percent each ten metres and stone thins out', () => {
+  const counts = Array(12).fill(0)
+  const stones = Array(12).fill(0)
+  for (let seed=1; seed<=20; seed++) {
+    const {terrain} = game.createGame(seed)
+    for (let band=0; band<12; band++) {
+      const area = {xMin:-11,xMax:11,zMin:-11,zMax:11,yMin:-band*10-9.99,yMax:-band*10}
+      for (const item of terrain.nearby(area)) {
+        if (item.mineral === undefined) continue
+        counts[band]++
+        if (item.mineral === 0) stones[band]++
+      }
+    }
+  }
+  assert.ok(stones[0] > stones[1] && stones[1] > stones[2] && stones[2] > 0)
+  assert.equal(stones[3], 0)
+  counts[11] *= 5 // Only two diggable metres in the last band.
+  for (let band=1; band<counts.length; band++) {
+    const ratio = counts[band] / counts[band-1]
+    assert.ok(Math.abs(ratio - 0.7) < 0.08, 'band ' + band + ': ' + ratio)
+  }
+})

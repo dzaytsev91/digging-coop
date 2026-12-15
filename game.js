@@ -84,10 +84,11 @@
   }
 
   function positionForRoom() {
-    return {x:player.x, y:player.y, z:player.z, vy:player.vy, yaw, pitch, fuel:state.fuel};
+    return {x:player.x, y:player.y, z:player.z, vy:player.vy, yaw, pitch, fallDistance:state.fallDistance, fuel:state.fuel};
   }
 
   function accountFromRoom(account) {
+    state.health = account.health ?? 100;
     for (const key of ['credits','debt','cargo','treasureCargo','levels','charge','lamps']) state[key] = account[key];
     state.record = Math.max(state.record, account.record);
   }
@@ -158,6 +159,7 @@
       yaw = position.yaw ?? 0;
       pitch = position.pitch ?? -0.385;
       state.fuel = account.fuel;
+      state.fallDistance = account.fallDistance ?? 0;
     }
     if (revision !== snapshot.revision || hasPredictedDigs) {
       const hadPrediction = hasPredictedDigs;
@@ -433,7 +435,7 @@
     const valuable = rules.treasureValue(state);
     ui['treasure-trade'].hidden = !valuable;
     ui['sell-treasures'].textContent = 'Продать за ' + valuable + ' ₽';
-    ui['sell-treasures'].setAttribute('aria-label', 'Продать сокровища за ' + valuable + ' ₽');
+    ui['sell-treasures'].setAttribute('aria-label', 'Продать находки за ' + valuable + ' ₽');
     ui['treasure-samples'].replaceChildren(...valuableItems().map(({ore, amount}) => {
       const label = document.createElement('span');
       label.style.color = ore.color;
@@ -441,6 +443,9 @@
       return label;
     }));
 
+    ui['shop-health'].textContent = 'Здоровье ' + state.health + '/100 · сразу +50';
+    ui.medkit.disabled = state.health >= 100 || state.credits < rules.medkitPrice;
+    ui.medkit.textContent = state.health >= 100 ? 'Здоровье полное' : 'Лечиться за ' + rules.medkitPrice + ' ₽';
     const full = state.charge === rules.capacity(state, 'battery');
     const emergency = state.charge === 0 && state.credits < rules.rechargePrice;
     ui['shop-charge'].textContent = 'Заряд ' + state.charge + '/' + rules.capacity(state, 'battery') +
@@ -518,6 +523,8 @@
     ui['lamps-count'].textContent = state.lamps;
     ui.credits.textContent = state.credits;
     ui.battery.max = rules.capacity(state, 'battery');
+    ui.health.value = state.health;
+    ui['health-count'].textContent = state.health + '/100';
     ui.battery.value = state.charge;
     ui['charge-count'].textContent = state.charge + '/' + ui.battery.max;
     ui['cargo-count'].textContent = rules.cargoCount(state) + '/' + rules.capacity(state, 'bag');
@@ -625,6 +632,8 @@
     const dz = (-forward * Math.cos(yaw) - strafe * Math.sin(yaw)) * speed;
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.052));
     for (let i = 0; i < steps && walk; i++) stepAcross(dx / steps, dz / steps);
+    const beforeLift = player.y;
+    const wasGrounded = player.grounded;
     lift(dt);
     const verticalSteps = Math.max(1, Math.ceil(Math.abs(player.vy * dt) / 0.055));
     const dy = player.vy * dt / verticalSteps;
@@ -636,6 +645,27 @@
         player.grounded = contact.grounded;
         player.vy = 0;
         break;
+      }
+    }
+    if (player.y > beforeLift) state.fallDistance = 0;
+    else {
+      // The collision profile lets feet settle a few centimetres into flat soil.
+      const start = wasGrounded && Math.abs(beforeLift) < 0.055 ? 0 : beforeLift;
+      const end = player.grounded && Math.abs(player.y) < 0.055 ? 0 : player.y;
+      state.fallDistance = Math.max(0, state.fallDistance + (start - end));
+    }
+    if (player.grounded) {
+      const height = Math.round(state.fallDistance * 1000) / 1000;
+      state.fallDistance = 0;
+      if (height > 8) {
+        state.record = Math.max(state.record,-player.y);
+        if (Coop.room) void roomAction('land',{height});
+        const hit = rules.land(state,height);
+        if (hit.dead) {
+          resetAtSurface();
+          notify('Ты разбился. Минералы потеряны.');
+        } else notify('Падение · −' + hit.damage + ' здоровья');
+        save();
       }
     }
     if (!collides(player.x, player.y, player.z)) Object.assign(lastClear, player);
@@ -860,6 +890,7 @@
     });
   }
 
+  bindShopButton('medkit','medkit',() => rules.heal(state));
   bindShopButton('recharge','recharge',() => rules.recharge(state,true));
   bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state));
   bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0,440);
@@ -916,14 +947,22 @@
     } else {
       rules.rescue(state);
     }
+    resetAtSurface();
+    begin();
+    notify('Ты на поверхности. Заряди лопату в магазине.');
+  });
+
+  function resetAtSurface() {
+    state.fallDistance = 0;
+    digging = digRequested = false;
+    swing = null;
+    keys.clear();
     Object.assign(player, spawn, {grounded: false});
     Object.assign(lastClear, player);
     yaw = spawn.yaw;
     pitch = spawn.pitch;
     target = null;
-    begin();
-    notify('Ты на поверхности. Заряди лопату в магазине.');
-  });
+  }
 
   ui.reset.addEventListener('click', () => {
     ui['reset-confirm'].hidden = false;

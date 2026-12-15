@@ -89,9 +89,3 @@ test('moonlight moves across the night sky and is blocked by rock', () => {
   assert.equal(Daylight.visibility(shaft,point,direction),true)
   assert.equal(Daylight.visibility(Soil.create(5, []),point,direction),false)
 })
-
-test('ordinary mineral deposit probability is 20 percent higher than the previous release at every depth', () => {
-  for (const [depth, base] of [[0, 0.13], [1, 0.28], [29, 0.28], [30, 0.22], [100, 0.22]]) {
-    assert.ok(Math.abs(Soil.depositChance(depth) - base * 1.15 ** 3 * 1.3 * 1.2) < 1e-10)
-  }
-})

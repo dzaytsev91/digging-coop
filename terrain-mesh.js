@@ -81,7 +81,10 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   const gold = new T.MeshStandardMaterial({ color: 0xefbd58, roughness: 0.37, metalness: 0.22, emissive: 0x221404 });
   const wood = new T.MeshStandardMaterial({ color: 0x8e5732, roughness: 0.8 });
   const stoneGreen = new T.MeshStandardMaterial({ color: 0x48cb8c, roughness: 0.29, emissive: 0x062b1d });
-  [dirtMaterial, oreMaterial, capsuleMaterial, gold, wood, stoneGreen].forEach(applySkyExposure);
+  const steel = new T.MeshStandardMaterial({color:0x9ca5a8, roughness:0.62, metalness:0.28});
+  const red = new T.MeshStandardMaterial({color:0xc53728, roughness:0.55});
+  const rubber = new T.MeshStandardMaterial({color:0x382d28, roughness:0.93});
+  [dirtMaterial, oreMaterial, capsuleMaterial, gold, wood, stoneGreen, steel, red, rubber].forEach(applySkyExposure);
 
   function treasureMesh(kind) {
     const cache = new T.Group();
@@ -99,12 +102,34 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     } else if (kind === 2) {
       part(new T.CylinderGeometry(0.69, 0.63, 0.23, 8), gold, 0, 0, 0);
       part(new T.OctahedronGeometry(0.49), stoneGreen, 0, 0.22, 0).scale.y = 0.65;
-    } else {
+    } else if (kind === 3) {
       part(new T.BoxGeometry(1.47, 0.82, 0.94), wood, 0, -0.17, 0);
       part(new T.BoxGeometry(1.52, 0.32, 0.98), wood, 0, 0.38, 0);
       const strap = new T.BoxGeometry(0.13, 1.14, 0.95);
       for (const x of [-0.56, 0.56]) part(strap, gold, x, -0.02, 0.035);
       part(new T.BoxGeometry(0.32, 0.28, 0.10), gold, 0, 0.17, 0.49);
+    } else if (kind === 4) {
+      part(new T.CylinderGeometry(0.43,0.42,1.25,12),red,0,0,0).scale.z = 0.8;
+      for (const y of [-0.64,0.64]) part(new T.CylinderGeometry(0.4,0.4,0.08,12),steel,0,y,0).scale.z = 0.8;
+      part(new T.TorusGeometry(0.43,0.055,5,16),steel,0,0,0).rotation.x = 1.35;
+    } else if (kind === 5) {
+      part(new T.BoxGeometry(1.48,0.18,0.7),rubber,0,-0.43,0);
+      part(new T.BoxGeometry(0.71,1.02,0.64),wood,-0.36,0.13,0);
+      part(new T.SphereGeometry(0.46,10,7),wood,0.23,-0.18,0).scale.set(1.14,0.61,0.72);
+      for (const y of [0.1,0.33]) part(new T.BoxGeometry(0.12,0.07,0.66),steel,0,y,0);
+    } else if (kind === 6) {
+      part(new T.TorusGeometry(0.32,0.1,6,14),wood,-0.47,0,0);
+      part(new T.BoxGeometry(1.1,0.18,0.18),wood,0.34,0,0);
+      for (const x of [0.47,0.77]) part(new T.BoxGeometry(0.16,0.28,0.18),wood,x,-0.16,0);
+    } else if (kind === 7) {
+      part(new T.TorusGeometry(0.55,0.25,6,6),steel,0,0,0);
+    } else if (kind === 8) {
+      part(new T.TorusGeometry(0.59,0.16,6,18,4.4),steel,0,0,0).rotation.z = 2.51;
+    } else if (kind === 9) {
+      part(new T.BoxGeometry(0.48,1.8,0.13),wood,0,0,0);
+      part(new T.CylinderGeometry(0.48,0.48,0.21,16),steel,0,0,0.1).rotation.x = Math.PI/2;
+      part(new T.BoxGeometry(0.06,0.37,0.04),rubber,0,0.15,0.22);
+      part(new T.BoxGeometry(0.26,0.06,0.04),rubber,0.1,0,0.22);
     }
     return cache;
   }

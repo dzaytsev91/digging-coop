@@ -5,7 +5,7 @@ const game = require('../logic.js')
 test('rare finds are deterministic, buried, and the detector responds to distance and aim', () => {
   const state = game.createGame(5)
   const {terrain} = state
-  assert.ok(terrain.treasures.length >= 5 && terrain.treasures.length <= 14)
+  assert.equal(terrain.treasures.length, 22)
   assert.deepEqual(terrain.treasures, game.createGame(5).terrain.treasures)
   const find = terrain.treasures[0]
   assert.equal(terrain.isExposed(find), false)
@@ -67,4 +67,29 @@ test('starter jetpack has limited lift and subsequent levels improve speed and c
     assert.ok(game.jetpackStats(state).seconds > previous.seconds)
   }
   assert.ok(game.jetpackStats(state).speed * game.jetpackStats(state).seconds < 80)
+})
+
+test('cheap finds trigger the detector, survive a save and sell alongside original valuables', () => {
+  const state = game.createGame(5)
+  const {terrain} = state
+  const cheap = terrain.treasures.filter(item => game.treasures[item.treasure].value < 10)
+  assert.equal(cheap.length, 11)
+  assert.equal(new Set(terrain.treasures.map(item => item.id)).size, 22)
+  assert.deepEqual(terrain.treasures.slice(0,11).map(item => item.y),
+    [-5.5,-14.5,-24.5,-35.5,-46.5,-57.5,-68.5,-79.5,-90.5,-101.5,-109.5])
+  for (const find of cheap) {
+    const {x,y,z} = find
+    assert.equal(terrain.depositAt(Math.floor(x),Math.floor(-y),Math.floor(z)), find)
+    const signal = game.detectTreasure(state,{x,y:y+0.5,z},{x:0,y:-1,z:0})
+    assert.equal(signal.distance,0.5)
+    assert.equal(signal.capsule,false)
+    terrain.cut({x,y,z,radius:0.45})
+    assert.equal(game.excavate(state,{deposit:find}).status,'treasure')
+  }
+  state.treasureCargo[0] = 1
+  const saved = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
+  assert.ok(cheap.every(item => saved.terrain.collected.has(item.id)))
+  const total = cheap.reduce((sum,item) => sum + game.treasures[item.treasure].value, 110)
+  assert.equal(game.exchangeTreasures(saved),total)
+  assert.equal(game.exchangeTreasures(saved),0)
 })

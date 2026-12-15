@@ -37,7 +37,7 @@ const Excavation = (() => {
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
     return {
-      seed, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      seed, health: 100, fallDistance: 0, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
     };
@@ -214,7 +214,30 @@ const Excavation = (() => {
     return creditSale(state, value);
   }
 
+  const medkitPrice = 15;
+  function heal(state) {
+    if (state.health >= 100 || state.credits < medkitPrice) return false;
+    state.credits -= medkitPrice;
+    state.health = Math.min(100, state.health + 50);
+    return true;
+  }
+
+  function land(state, height) {
+    state.fallDistance = 0;
+    const damage = Number.isFinite(height) && height > 8 ?
+      Math.min(state.health, Math.max(1, Math.floor((height - 8) * 5))) : 0;
+    state.health -= damage;
+    const dead = state.health === 0;
+    if (dead) {
+      state.cargo.fill(0);
+      state.health = 100;
+      state.position = {...spawn};
+    }
+    return {damage, dead};
+  }
+
   function rescue(state) {
+    state.fallDistance = 0;
     state.cargo.fill(0);
     state.treasureCargo.fill(0);
     state.charge = 0;
@@ -282,6 +305,8 @@ const Excavation = (() => {
         state.terrain.collect(state.terrain.idAt(moved.x, moved.depth, moved.z));
       });
     }
+    state.health = bounded(data.health, 100) || 100;
+    state.fallDistance = Number.isFinite(data.fallDistance) ? Math.min(400, Math.max(0, data.fallDistance)) : 0;
     state.credits = bounded(data.credits, 1000000);
     state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
     state.debt = bounded(data.debt, Number.MAX_SAFE_INTEGER);
@@ -328,7 +353,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue,
+  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

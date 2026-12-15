@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.18">
+  <meta name="game-release" content="7.19">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.15">
+  <link rel="stylesheet" href="style.css?v=7.19">
   <script defer src="vendor/three.min.js?v=6"></script>
-  <script defer src="terrain.js?v=7.18"></script>
-  <script defer src="logic.js?v=7.18"></script>
-  <script defer src="terrain-mesh.js?v=7.18"></script>
+  <script defer src="terrain.js?v=7.19"></script>
+  <script defer src="logic.js?v=7.19"></script>
+  <script defer src="terrain-mesh.js?v=7.19"></script>
   <script defer src="daylight.js?v=7.13"></script>
   <script defer src="field-samples.js?v=6.3"></script>
   <script defer src="effects.js?v=7.3"></script>
   <script defer src="world.js?v=7.17"></script>
-  <script defer src="coop.js?v=7.13"></script>
-  <script defer src="game.js?v=7.17"></script>
+  <script defer src="coop.js?v=7.19"></script>
+  <script defer src="game.js?v=7.19"></script>
 </head>
 <body>
   <main id="game">
@@ -50,6 +50,7 @@
         <small id="field-clock" aria-label="Время в игре"></small>
       </div>
       <div class="instrument gear">
+        <div class="meter"><label for="health">Здоровье</label><div class="meter-track"><meter id="health" min="0" max="100"></meter></div><b id="health-count"></b></div>
         <div class="meter"><label for="battery">Заряд</label><div class="meter-track"><meter id="battery" min="0"></meter></div><b id="charge-count"></b></div>
         <div class="meter" id="fuel-meter" hidden><label for="fuel">Ранец</label><div class="meter-track"><meter id="fuel" min="0"></meter></div><b id="fuel-count"></b></div>
         <div class="supplies">
@@ -136,11 +137,13 @@
         <div class="shop-wallet"><b id="shop-credits"></b> ₽ <small id="shop-debt" hidden></small></div>
         <div class="samples"><div><small>ОБРАЗЦЫ</small><div id="samples"></div></div><button id="sell" class="primary"></button></div>
         <div class="samples treasure-trade" id="treasure-trade" hidden>
-          <div><small>СОКРОВИЩА</small><div id="treasure-samples"></div></div>
+          <div><small>НАХОДКИ</small><div id="treasure-samples"></div></div>
           <button id="sell-treasures" class="primary"></button>
         </div>
         <div class="upgrade"><div><strong>Перезарядка аккумулятора</strong><small id="shop-charge"></small></div>
           <button id="recharge" aria-label="Перезарядить аккумулятор" class="secondary"></button></div>
+        <div class="upgrade"><div><strong>Аптечка</strong><small id="shop-health"></small></div>
+          <button id="medkit" class="secondary"></button></div>
         <h3 class="shop-subtitle">Улучшения</h3>
         <div id="upgrades"></div>
         <div class="upgrade"><div><strong>Лампа · с собой <span id="shop-lamps">0</span></strong>
