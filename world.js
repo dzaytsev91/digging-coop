@@ -441,6 +441,12 @@ function makeWorld(container, seed) {
     fixture.add(globe);
     box(fixture, 0.19, 0.035, 0.19, 0, -0.104, 0, teal);
     box(fixture, 0.125, 0.022, 0.125, 0, 0.103, 0, dark);
+    if (point.anchor) {
+      const support = new T.Vector3(point.anchor.x-point.x,point.anchor.y-point.y,point.anchor.z-point.z);
+      const length = support.length();
+      const bracket = box(fixture,0.06,length,0.06,support.x/2,support.y/2,support.z/2,dark);
+      bracket.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),support.normalize());
+    }
     fixture.traverse(part => {
       if (!part.isMesh || part === globe) return;
       part.castShadow = true;
@@ -509,88 +515,6 @@ function makeWorld(container, seed) {
     heldTool.position.y += lift * 0.12;
     const pitch = T.MathUtils.lerp(-0.56 + 0.31 * brace, -1.80, drive);
     heldTool.rotation.set(T.MathUtils.lerp(pitch, -1.80, returnStroke) + 0.22 * lift, -0.11, 0.11);
-  }
-
-  const detector = new T.Group();
-  detector.name = 'Металлоискатель';
-  camera.add(detector);
-  detector.position.y = -0.91;
-  detector.rotation.set(-0.2, 0.34, 0.28);
-  const detectorDark = material(0x243b37);
-  const coil = new T.Mesh(new T.TorusGeometry(0.129, 0.016, 8, 28), detectorDark);
-  coil.rotation.x = -1.03;
-  coil.scale.set(1,1.22,1);
-  coil.position.set(0,0.22,-0.41);
-  detector.add(coil);
-  box(detector, 0.027, 0.038, 0.57, 0, 0.085, -0.15, dark).rotation.x = 0.34;
-  box(detector, 0.145, 0.13, 0.21, 0, 0.115, 0.035, detectorDark);
-  box(detector, 0.139, 0.103, 0.012, 0, 0.122, 0.143, dark);
-  const detectorDisplay = document.createElement('canvas');
-  detectorDisplay.width = 256;
-  detectorDisplay.height = 176;
-  const displayContext = detectorDisplay.getContext('2d');
-  const displayTexture = new T.CanvasTexture(detectorDisplay);
-  displayTexture.encoding = T.sRGBEncoding;
-  const display = new T.Mesh(new T.PlaneGeometry(0.126, 0.087), new T.MeshBasicMaterial({
-    map: displayTexture, toneMapped: false,
-  }));
-  display.position.set(0, 0.122, 0.15);
-  detector.add(display);
-  const detectorColors = ['#ff6e61', '#f4cb65', '#8affaa'];
-  const aimLabels = ['ПОВЕРНИСЬ', 'УТОЧНИ', 'ТОЧНО'];
-  const localSignal = new T.Vector3();
-  const inverseLook = new T.Quaternion();
-  let lastDisplay = '';
-
-  function drawDetector(signal) {
-    let direction = null;
-    if (signal && signal.aimBand < 2) {
-      localSignal.set(signal.dx, signal.dy, signal.dz)
-        .applyQuaternion(inverseLook.copy(camera.quaternion).invert());
-      const step = Math.PI / 4;
-      if (Math.hypot(localSignal.x, localSignal.y) > signal.distance * 0.05) {
-        direction = Math.round(Math.atan2(-localSignal.y, localSignal.x) / step);
-      }
-    }
-    const reading = signal ? [signal.aimBand, direction].join('/') : 'idle';
-    if (reading === lastDisplay) return;
-    lastDisplay = reading;
-
-    const ctx = displayContext;
-    ctx.fillStyle = '#0a1914';
-    ctx.fillRect(0, 0, 256, 176);
-    if (signal) {
-      const color = detectorColors[signal.aimBand];
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(128, 62, 42, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = color;
-      if (direction === null) {
-        ctx.font = 'bold 44px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(signal.aimBand === 2 ? '✓' : '↶', 128, 64);
-      } else {
-        ctx.save();
-        ctx.translate(128, 62);
-        ctx.rotate(direction * Math.PI / 4);
-        ctx.beginPath();
-        ctx.moveTo(28, 0);
-        ctx.lineTo(-21, -19);
-        ctx.lineTo(-11, 0);
-        ctx.lineTo(-21, 19);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.font = 'bold 28px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(aimLabels[signal.aimBand], 128, 141);
-    }
-    displayTexture.needsUpdate = true;
   }
 
   const shadowProbe = new T.Raycaster();
@@ -744,12 +668,6 @@ function makeWorld(container, seed) {
     }
     applyLampLighting();
     heldTool.visible = frame.tool;
-    const searching = frame.tool && frame.detector !== null;
-    detector.position.x = -0.22;
-    detector.position.z = -0.58;
-    detector.position.y = T.MathUtils.lerp(detector.position.y, searching ? -0.26 : -0.91, Math.min(1, frame.dt * 8));
-    detector.visible = detector.position.y > -0.82;
-    if (detector.visible) drawDetector(searching ? frame.detector : null);
     animateShovel(frame);
     blade.scale.setScalar(0.87 + frame.toolLevel * 0.13);
     bladeMat.color.setHex(toolColors[frame.toolLevel]);

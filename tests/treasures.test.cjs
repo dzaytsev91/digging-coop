@@ -16,9 +16,8 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   assert.equal(facing.capsule,false)
   assert.equal(away.distance,2)
   assert.ok(facing.strength > away.strength + 30)
-  assert.equal(facing.aimBand,2)
-  assert.equal(away.aimBand,0)
-  assert.equal(game.detectTreasure(state,point,{x:0.6,y:0,z:-0.8}).aimBand,1)
+  assert.ok(game.detectorInterval(facing.distance,facing.facing) <
+    game.detectorInterval(away.distance,away.facing))
   assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.79},{x:0,y:0,z:-1}))
   assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.81},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:0.5,y:1.68,z:4.7},{x:0,y:0,z:-1}),null)

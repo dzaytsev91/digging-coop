@@ -14,6 +14,8 @@ const Excavation = (() => {
   const lampPrice = 8;
   const rechargePrice = 8;
   const shop = { x: 4.9, z: 2.1, counterX: 3.75, counterZ: 2.1 };
+  const gravity = 16;
+  const jetpackBurnRate = 1.3;
   const flight = [
     { thrust: 0, speed: 0, seconds: 0 },
     { thrust: 24, speed: 2.45, seconds: 2.8 },
@@ -21,9 +23,9 @@ const Excavation = (() => {
     { thrust: 39, speed: 6.8, seconds: 7.5 },
     { thrust: 43, speed: 7.6, seconds: 8.6 },
     { thrust: 48, speed: 8.4, seconds: 10 },
-  ];
+  ].map(level => level.thrust ? {...level,thrust:gravity + (level.thrust-gravity) * 0.7} : level);
   const legacyCargo = ['copper', 'amethyst', 'opal'];
-  const upgradeDepths = [0, 22, 52, 82, 108];
+  const upgradeDepths = [0, 10, 20, 30, 40];
   const upgrades = {
     jetpack: { name: 'Реактивный ранец', costs: [64, 250, 780, 2350, 5200], values: flight.map(level => level.speed), unit: 'м/с' },
     speed: { name: 'Скорость лопаты', costs: [56, 205, 630, 1950, 4550], values: [1, 0.79, 0.62, 0.49, 0.4, 0.33], unit: 'с/взмах' },
@@ -88,12 +90,13 @@ const Excavation = (() => {
     const aimStrength = Math.max(0, Math.min(1, (facing + 0.15) / 1.15));
     const closeness = 1 - distance / detectorRange;
     const strength = Math.round(100 * (0.12 + closeness * 0.35 + aimStrength * (0.38 + closeness * 0.15)));
-    const aimBand = facing >= Math.cos(Math.PI / 12) ? 2 : facing >= Math.SQRT1_2 ? 1 : 0;
-    return { distance, strength, facing, dx, dy, dz, aimBand, capsule: nearest.capsule !== undefined };
+    return { distance, strength, facing, capsule: nearest.capsule !== undefined };
   }
 
-  function detectorInterval(distance) {
-    return 0.16 + 0.94 * (Math.max(0, Math.min(detectorRange, distance)) / detectorRange) ** 1.08;
+  function detectorInterval(distance, facing = 1) {
+    const range = Math.max(0, Math.min(detectorRange, distance)) / detectorRange;
+    const offTarget = Math.sqrt((1 - Math.max(-1, Math.min(1, facing))) / 2);
+    return 0.16 + 0.94 * range ** 1.08 + 0.9 * offTarget;
   }
 
   function excavate(state, target) {
@@ -132,7 +135,9 @@ const Excavation = (() => {
       radius,
     };
     state.charge--;
-    return { status: 'dug', area: terrain.cut(edit) };
+    const area = terrain.excavate(edit);
+    const lampsChanged = removeUnsupportedLamps(state);
+    return { status: 'dug', area, lampsChanged };
   }
 
   function shovelRadius(state) {
@@ -152,11 +157,40 @@ const Excavation = (() => {
     return true;
   }
 
-  function mountLamp(state, point) {
-    if (!state.lamps || state.terrain.density(point.x, point.y, point.z) > 0) return false;
+  function lampAnchor(terrain, point) {
+    for (const axis of ['x','y','z']) {
+      for (const offset of [-0.38,0.38]) {
+        const anchor = {...point,[axis]:point[axis]+offset};
+        if (terrain.density(anchor.x,anchor.y,anchor.z) > 0.025) return anchor;
+      }
+    }
+    return null;
+  }
+
+  function removeUnsupportedLamps(state) {
+    let removed = false;
+    for (let index=state.placedLamps.length-1;index>=0;index--) {
+      const lamp = state.placedLamps[index];
+      const anchor = lamp.anchor ?? lampAnchor(state.terrain,lamp);
+      if (anchor && state.terrain.density(anchor.x,anchor.y,anchor.z) > 0.025) continue;
+      state.placedLamps.splice(index,1);
+      removed = true;
+    }
+    return removed;
+  }
+
+  function mountLamp(state, hit, direction) {
+    if (!state.lamps || hit.y >= 0) return false;
+    const along = distance => ({
+      x:hit.x+direction.x*distance,y:hit.y+direction.y*distance,z:hit.z+direction.z*distance,
+    });
+    const point = direction ? along(-0.18) : {x:hit.x,y:hit.y,z:hit.z};
+    const anchor = direction ? along(0.13) : lampAnchor(state.terrain,point);
+    if (!anchor || state.terrain.density(anchor.x,anchor.y,anchor.z) <= 0.025 ||
+        state.terrain.density(point.x,point.y,point.z) > 0) return false;
     if (state.placedLamps.some(lamp => Math.hypot(lamp.x - point.x, lamp.y - point.y, lamp.z - point.z) < 0.75)) return false;
     state.lamps--;
-    state.placedLamps.push({ x: point.x, y: point.y, z: point.z });
+    state.placedLamps.push({...point,anchor});
     return true;
   }
 
@@ -245,7 +279,20 @@ const Excavation = (() => {
     state.lamps = bounded(data.lamps, 125000);
     if (Array.isArray(data.placedLamps)) {
       state.placedLamps = data.placedLamps.filter(point => point && [point.x, point.y, point.z].every(Number.isFinite) &&
-        Math.abs(point.x) <= edge && Math.abs(point.z) <= edge && point.y >= -layers && point.y <= 1);
+        Math.abs(point.x) <= edge && Math.abs(point.z) <= edge && point.y >= -layers && point.y <= 1)
+        .map(lamp => {
+          const point = {x:lamp.x,y:lamp.y,z:lamp.z};
+          const anchor = lamp.anchor;
+          if (anchor && [anchor.x,anchor.y,anchor.z].every(Number.isFinite) &&
+              Math.hypot(anchor.x-point.x,anchor.y-point.y,anchor.z-point.z) <= 0.4) {
+            point.anchor = {x:anchor.x,y:anchor.y,z:anchor.z};
+          } else {
+            const support = lampAnchor(state.terrain,point);
+            if (support) point.anchor = support;
+          }
+          return point;
+        });
+      removeUnsupportedLamps(state);
     }
     const position = data.position;
     if (position && [position.x, position.y, position.z, position.yaw, position.pitch].every(Number.isFinite) &&
@@ -273,7 +320,7 @@ const Excavation = (() => {
   }
 
   return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, noise, createGame,
-    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
 if (typeof module !== 'undefined') module.exports = Excavation;

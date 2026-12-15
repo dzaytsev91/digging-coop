@@ -291,6 +291,9 @@ function makeTerrainMeshes(scene, applySkyExposure) {
 
   function update(terrain, area) {
     if (area) {
+      for (const id of minerals.keys()) {
+        if (terrain.collected.has(id)) collect({id});
+      }
       include(area,dirtyChunks);
       for (const id of dirtyChunks.keys()) {
         readyChunks.get(id)?.mesh?.geometry.dispose();

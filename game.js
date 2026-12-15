@@ -119,7 +119,8 @@
   }
 
   function sameCut(a,b) {
-    return b && !!a.legacy === !!b.legacy &&
+    return b && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+      (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }
 
@@ -192,6 +193,10 @@
     if (change.lamp) {
       state.placedLamps.push(change.lamp);
       world.addLamp(change.lamp);
+    }
+    if (change.lamps) {
+      state.placedLamps = change.lamps;
+      world.setLamps(state.placedLamps);
     }
     if (change.won) state.won = true;
     revision = change.revision;
@@ -451,11 +456,11 @@
       name.textContent = upgrade.name;
       const levelText = upgrade.values[level].toLocaleString('ru') +
         (next === undefined ? '' : ' → ' + next.toLocaleString('ru')) + ' ' + upgrade.unit;
-      const currentFuel = rules.jetpackStats(state).seconds.toLocaleString('ru');
+      const currentFuel = (rules.jetpackStats(state).seconds / rules.jetpackBurnRate).toLocaleString('ru', { maximumFractionDigits: 1 });
       const nextFuel = item === 'jetpack' && next !== undefined
-        ? ' → ' + rules.jetpackStats(state, level + 1).seconds.toLocaleString('ru') : '';
+        ? ' → ' + (rules.jetpackStats(state, level + 1).seconds / rules.jetpackBurnRate).toLocaleString('ru', { maximumFractionDigits: 1 }) : '';
       info.textContent = item === 'jetpack'
-        ? 'Уровень ' + level + '/' + upgrade.costs.length + ' · ' + levelText + ' · Тяга ' + currentFuel + nextFuel + ' с'
+        ? 'Уровень ' + level + '/' + upgrade.costs.length + ' · ' + levelText + ' · Полёт до ' + currentFuel + nextFuel + ' с'
         : levelText;
       button.type = 'button';
       button.className = 'secondary';
@@ -532,7 +537,7 @@
     const next = state.found.some(found => !found);
     ui.objective.textContent = state.won ? 'Связь восстановлена' :
       next ? 'Найти сигнальные капсулы' : 'Передать сигнал на станции';
-    ui.signal.textContent = next ? 'Металлоискатель подаёт двойной сигнал рядом с капсулой.' :
+    ui.signal.textContent = next ? 'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.' :
       state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
     ui.prompt.textContent = stationInReach() ? (touch ? 'Стойка магазина' : 'E · магазин') :
       state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
@@ -599,8 +604,10 @@
     const thrusting = jetpack.thrust > 0 && keys.has('Jetpack') && state.fuel > 0;
     fieldEffects?.thrust(!muted && thrusting ? state.levels.jetpack : 0);
     if (thrusting) {
-      player.vy = Math.min(jetpack.speed, player.vy + (jetpack.thrust - 16) * dt);
-      state.fuel = Math.max(0, state.fuel - dt);
+      const burnTime = Math.min(dt,state.fuel / rules.jetpackBurnRate);
+      const liftSpeed = Math.min(jetpack.speed,player.vy + (jetpack.thrust-rules.gravity) * burnTime);
+      player.vy = Math.max(-13,liftSpeed - rules.gravity * (dt-burnTime));
+      state.fuel = Math.max(0,state.fuel - burnTime * rules.jetpackBurnRate);
       climbGrace = 0;
       return;
     }
@@ -616,7 +623,7 @@
     } else {
       climbGrace = 0;
     }
-    player.vy = Math.max(-13, player.vy - 16 * dt);
+    player.vy = Math.max(-13, player.vy - rules.gravity * dt);
   }
 
   function move(dt) {
@@ -717,6 +724,7 @@
     if (!Coop.room || predicting) {
       if (result.area) world.updateGround(state.terrain, result.area);
       if (target.deposit) world.collectDeposit(target.deposit);
+      if (result.lampsChanged) world.setLamps(state.placedLamps);
     }
     const position = result.point ? new THREE.Vector3().copy(result.point) : target.point;
     world.burst(position);
@@ -758,15 +766,11 @@
       } else if (result) notify('Выбери другое место для лампы');
       return;
     }
-    const position = hit.point.clone().addScaledVector(hit.normal, 0.23);
-    if (state.terrain.density(position.x, position.y, position.z) > 0) {
-      position.copy(hit.point).addScaledVector(hit.direction, -0.18);
-    }
-    if (!rules.mountLamp(state, position)) {
+    if (!rules.mountLamp(state,hit.point,hit.direction)) {
       notify('Выбери другое место для лампы');
       return;
     }
-    world.addLamp(position);
+    world.addLamp(state.placedLamps.at(-1));
     sound(340, 0.2);
     notify('Лампа установлена');
     drawHud();
@@ -797,11 +801,10 @@
     const signal = rules.detectTreasure(state, camera.position, ray);
     if (!signal) lastDetectorPing = -Infinity;
     if (signal && !muted && audio?.state === 'running' &&
-      now - lastDetectorPing >= rules.detectorInterval(signal.distance) * 1000) {
+      now - lastDetectorPing >= rules.detectorInterval(signal.distance,signal.facing) * 1000) {
       fieldEffects?.detectorPing(signal.strength,signal.capsule);
       lastDetectorPing = now;
     }
-    return signal;
   }
 
   function tick(now) {
@@ -817,7 +820,6 @@
     let sway = 0;
     let progress = 0;
     let targetLit = false;
-    let detector = null;
     if (screen === 'intro') {
       camera.position.set(-7.9, 3.45, 9.6);
       camera.rotation.set(-0.15, -0.92, 0);
@@ -829,7 +831,7 @@
       orient(sway * 0.027);
       if (Coop.room) Coop.pose(positionForRoom());
       target = aim();
-      detector = updateDetector(now);
+      updateDetector(now);
       progress = swingAt(now);
       targetLit = !!target && world.isLit(target.point);
       ui.target.textContent = targetLit ? label(target) : '';
@@ -844,7 +846,7 @@
           Math.hypot(player.x - previous.x, player.y - previous.y, player.z - previous.z) > 0.10)) save();
       }
     }
-    world.render({ dt, progress, targetLit, detector, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
+    world.render({ dt, progress, targetLit, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
     kick = Math.max(0, kick - dt * 5.5);
     requestAnimationFrame(tick);
   }

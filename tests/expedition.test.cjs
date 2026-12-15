@@ -29,3 +29,38 @@ test('credits buy placeable lamps and a wider shovel', () => {
   assert.equal(reopened.lamps, 0)
   assert.equal(reopened.terrain.cuts.length, 2)
 })
+
+test('undercutting an isolated pillar removes its rock and mounted lamp across saves', () => {
+  const state = game.createGame(5)
+  const {terrain} = state
+  for (const y of [-.25,-.65]) {
+    for (let index=0;index<12;index++) {
+      const angle = index * Math.PI/6
+      terrain.cut({x:.98*Math.cos(angle),y,z:.98*Math.sin(angle),radius:.64})
+    }
+  }
+  state.lamps = 2
+  const intoPillar = {x:-1,y:0,z:0}
+  assert.equal(game.mountLamp(state,{x:.7,y:-.18,z:0},intoPillar),false)
+  assert.equal(state.lamps,2)
+  const side = game.traceGround(terrain,{x:.7,y:-.18,z:0},intoPillar,1)
+  assert.equal(game.mountLamp(state,side.point,intoPillar),true)
+  assert.ok(terrain.density(0,-.18,0)>0)
+  const saved = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
+  assert.deepEqual(saved.placedLamps,state.placedLamps)
+
+  state.levels.radius = 2
+  const radius = game.shovelRadius(state)
+  const result = game.excavate(state,{point:{x:0,y:-1.03+radius*.33,z:0},direction:{x:0,y:-1,z:0}})
+  assert.equal(result.lampsChanged,true)
+  const cut = terrain.cuts.at(-1)
+  assert.ok(cut.collapsed.length>0)
+  assert.ok(terrain.density(0,-.18,0)<0)
+  assert.ok(terrain.density(0,-2.5,0)>0)
+  assert.equal(state.placedLamps.length,0)
+  saved.terrain.cut(cut)
+  assert.equal(saved.terrain.density(0,-.18,0),terrain.density(0,-.18,0))
+  const reopened = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
+  assert.ok(reopened.terrain.density(0,-.18,0)<0)
+  assert.equal(reopened.placedLamps.length,0)
+})

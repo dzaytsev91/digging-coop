@@ -199,8 +199,9 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       if (!target) return {status:'empty'};
       player.lastDig = digTime;
       state.found = shared.found;
+      state.placedLamps = shared.placedLamps;
       const result = rules.excavate(state,target);
-      if (result.area) edit(room,{cut:shared.terrain.cuts.at(-1)});
+      if (result.area) edit(room,{cut:shared.terrain.cuts.at(-1),lamps:result.lampsChanged ? shared.placedLamps : undefined});
       if (target.deposit && shared.terrain.collected.has(target.deposit.id) &&
           ['ore','capsule','treasure'].includes(result.status)) {
         edit(room,{collected:target.deposit.id,found:shared.found});
@@ -210,11 +211,9 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     if (action.type === 'lamp') {
       const target = aim(shared.terrain,player.pose,4.65);
       if (!target || target.point.y >= 0) return {status:'position'};
-      const point = {x:target.point.x-target.direction.x*0.26,y:target.point.y-target.direction.y*0.26,
-        z:target.point.z-target.direction.z*0.26};
       state.placedLamps = shared.placedLamps;
-      if (!rules.mountLamp(state,point)) return {status:'lamp'};
-      edit(room,{lamp:point});
+      if (!rules.mountLamp(state,target.point,target.direction)) return {status:'lamp'};
+      edit(room,{lamp:shared.placedLamps.at(-1)});
       return {status:'ok'};
     }
     const {x,y,z} = player.pose;
