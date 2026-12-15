@@ -20,7 +20,7 @@ const Coop = (() => {
   let counter = 0;
   let lastPoseAt = -Infinity;
 
-  function connect(nickname, onSnapshot, onChange, onPlayers, onConnection, onPing, onChat) {
+  function connect(nickname, onSnapshot, onChange, onPlayers, onConnection, onPing, onChat, onAccount) {
     if (!socketUrl) {
       onConnection(false, 'Для кооператива нужен адрес WebSocket-сервера');
       return;
@@ -97,6 +97,7 @@ const Coop = (() => {
           case 'chat':
           case 'chatError': onChat?.(message); break;
           case 'change': if (online) onChange(message.change); break;
+          case 'account': if (online) onAccount?.(message.player,message.field); break;
           case 'players': if (online) onPlayers(message.players); break;
           case 'result': {
             const request = pending.get(message.id);

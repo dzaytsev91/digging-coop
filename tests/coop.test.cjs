@@ -470,3 +470,72 @@ test('two miners share one timed throw and a reconnect sees the same crater', as
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('private SQLite edits update the live player once, survive restart and never expose sessions', async () => {
+  const {DatabaseSync} = require('node:sqlite')
+  const directory = await mkdtemp(join(tmpdir(),'depth-edit-'))
+  const dataFile = join(directory,'rooms.sqlite')
+  let server, db, origin
+  const clients = []
+  async function start() {
+    server = createCoopServer({dataFile})
+    await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+    origin = 'http://127.0.0.1:' + server.address().port
+    const client = connect(origin.replace('http:', 'ws:') + '/ws',origin)
+    clients.push(client)
+    await client.open
+    return client
+  }
+  try {
+    const miner = await start()
+    miner.send({type:'create'})
+    const {id} = await miner.next('created')
+    miner.send({type:'join',room:id})
+    const {player,token} = await miner.next('joined')
+    const peer = connect(origin.replace('http:', 'ws:') + '/ws',origin)
+    clients.push(peer)
+    await peer.open
+    peer.send({type:'join',room:id})
+    const other = await peer.next('joined')
+    db = new DatabaseSync(dataFile)
+    const enqueue = db.prepare('INSERT INTO state_edits(room,player,operation,field,amount) VALUES(?,?,?,?,?)')
+    const read = db.prepare('SELECT * FROM player_state WHERE room=? AND player=?')
+    enqueue.run(id,player.id,'add','credits',10000)
+    const live = await miner.next('account')
+    assert.equal(live.player.credits,10000)
+    assert.equal(read.get(id,player.id).credits,10000)
+    assert.equal(read.get(id,other.player.id).credits,0)
+    assert.equal(JSON.stringify(read.all(id,player.id)).includes(token),false)
+    assert.equal((await fetch(origin+'/state-admin.cjs')).status,404)
+    miner.send({type:'action',id:10,action:{type:'add',field:'credits',amount:500}})
+    assert.equal((await miner.next('result')).player.credits,10000)
+    enqueue.run(id,player.id,'set','health',101)
+    enqueue.run(id,player.id,'set','__proto__',1)
+    enqueue.run(id,player.id,'add','credits',-50)
+    assert.equal((await miner.next('account')).player.credits,9950)
+    assert.deepEqual(db.prepare('SELECT status FROM state_edits ORDER BY id').all().map(row=>row.status),
+      ['applied','rejected','rejected','applied'])
+    miner.socket.terminate()
+    peer.socket.terminate()
+    await server.shutdown()
+    server = null
+    const again = await start()
+    again.send({type:'join',room:id,token})
+    assert.equal((await again.next('joined')).player.credits,9950)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM state_edits').get().n,4)
+    enqueue.run(id,other.player.id,'set','levels.bag',1)
+    enqueue.run(id,other.player.id,'add','cargo.0',12)
+    enqueue.run(id,other.player.id,'set','levels.bag',0)
+    enqueue.run(id,player.id,'set','health',81)
+    assert.equal((await again.next('account')).player.health,81)
+    assert.equal(db.prepare('SELECT status FROM state_edits WHERE id=7').get().status,'rejected')
+    const offline = read.get(id,other.player.id)
+    assert.equal(JSON.parse(offline.levels).bag,1)
+    assert.equal(JSON.parse(offline.cargo)[0],12)
+  } finally {
+    clients.forEach(c=>c.socket.terminate())
+    db?.close()
+    await server?.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})

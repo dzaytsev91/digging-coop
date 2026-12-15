@@ -96,6 +96,20 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     return {...progress,id:player.id,name:player.name,blast:player.pendingBlast};
   };
 
+  function saveRoom(room) {
+    writeRoom.run(room.id,JSON.stringify({
+      shared:rules.serialize(room.shared),chat:room.chat,revision:room.revision,updatedAt:room.updatedAt,
+      members:[...room.players].map(([token,player]) => [token, {
+        id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
+        pendingBlast:player.pendingBlast,lastDig:player.lastDig,digReceipts:[...player.digReceipts],
+      }]),
+    }));
+  }
+
+  const edits = database && require('./state-admin.cjs').watchEdits(database,rooms,saveRoom,(player,field)=>{
+    send(player.socket,{type:'account',field,player:playerState(player)});
+  });
+
   function flush() {
     clearTimeout(saveTimer);
     saveTimer = null;
@@ -103,13 +117,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     database.exec('BEGIN');
     try {
       for (const room of dirtyRooms) {
-        writeRoom.run(room.id,JSON.stringify({
-          shared:rules.serialize(room.shared),chat:room.chat,revision:room.revision,updatedAt:room.updatedAt,
-          members:[...room.players].map(([token,player]) => [token, {
-            id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
-            pendingBlast:player.pendingBlast,lastDig:player.lastDig,digReceipts:[...player.digReceipts],
-          }]),
-        }));
+        saveRoom(room);
       }
       database.exec('COMMIT');
       dirtyRooms.clear();
@@ -489,7 +497,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       if (now-socket.lastActivity >= idleMs) socket.terminate();
     }
   },Math.min(250,idleMs)).unref();
-  server.on('close',() => {clearInterval(updates);clearInterval(heartbeat);hub.close();});
+  server.on('close',() => {clearInterval(edits);clearInterval(updates);clearInterval(heartbeat);hub.close();});
   server.shutdown = async () => {
     for (const socket of hub.clients) socket.terminate();
     await new Promise(resolve => server.close(resolve));

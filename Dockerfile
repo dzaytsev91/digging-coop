@@ -2,7 +2,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && mkdir -p /data && chown node:node /data
-COPY coop-server.cjs web-assets.cjs index.html style.css terrain.js logic.js terrain-mesh.js world.js effects.js field-samples.js daylight.js game.js coop.js ./
+COPY coop-server.cjs state-admin.cjs web-assets.cjs index.html style.css terrain.js logic.js terrain-mesh.js world.js effects.js field-samples.js daylight.js game.js coop.js ./
 COPY vendor/ vendor/
 ENV COOP_HOST=0.0.0.0 COOP_PORT=8762 COOP_DATA_FILE=/data/rooms.json
 USER node

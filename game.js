@@ -98,6 +98,16 @@
     state.record = Math.max(state.record, account.record);
   }
 
+  function roomAccount(account,field) {
+    if (account.id !== coopPlayer) return;
+    accountFromRoom(account);
+    if (field === 'levels.jetpack') state.fuel = account.fuel;
+    drawHud();
+    if (screen === 'shop') drawShop();
+    if (screen === 'inventory') openBag();
+    if (screen === 'evacuation') drawRescue();
+  }
+
   function roomPlayers(players) {
     const others = players.filter(other => other.id !== coopPlayer);
     world.updatePlayers(others);
@@ -288,7 +298,7 @@
     ui.nickname.disabled = true;
     ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
     initAudio();
-    Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing,receiveChat);
+    Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing,receiveChat,roomAccount);
   }
 
   async function roomAction(type, extra = {}) {
