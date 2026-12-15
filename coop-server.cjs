@@ -133,7 +133,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
 
   function roster(room) {
     return [...room.players.values()].filter(player => player.socket?.readyState === WebSocket.OPEN)
-      .map(player => ({...player.pose,id:player.id,name:player.name,record:player.state.record}));
+      .map(player => ({...(player.fallenPose ?? player.pose),id:player.id,name:player.name,record:player.state.record}));
   }
 
   function chooseName(room, player, requested) {
@@ -244,6 +244,13 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       if (!action.pose || !Number.isFinite(action.height) || action.height <= 8 || action.height > 400) return {status:'position'};
       const result = rules.land(state,action.height);
       if (result.dead) {
+        // Persist the safe spawn immediately, but keep the impact visible to teammates.
+        const impact = player.fallenPose = player.pose;
+        setTimeout(() => {
+          if (player.fallenPose !== impact) return;
+          player.fallenPose = null;
+          room.rosterDirty = true;
+        },rules.respawnMs).unref();
         player.pose = state.position;
         room.rosterDirty = true;
       }

@@ -21,7 +21,7 @@ test('a purchase costs 100 and a single throw follows gravity, lands and lasts t
   assert.equal(game.advanceThrow(restored.terrain,ball,4000),true)
 })
 
-test('shovel cuts cannot chip rock but a blast makes a persistent half metre cavity', () => {
+test('shovel cuts cannot chip rock but a blast makes a persistent 1.5 metre cavity', () => {
   const state = game.createGame(8)
   const terrain = state.terrain
   const p = terrain.rocks[0]
@@ -31,10 +31,12 @@ test('shovel cuts cannot chip rock but a blast makes a persistent half metre cav
   assert.ok(terrain.density(p.x,p.y,p.z)>0)
   game.detonate(state,p)
   assert.ok(terrain.density(p.x,p.y,p.z)<0)
-  assert.ok(terrain.density(p.x,p.y-.56,p.z)>0)
+  assert.ok(terrain.density(p.x,p.y-1.45,p.z)<0)
+  assert.ok(terrain.density(p.x,p.y-1.56,p.z)>0)
   const loaded = game.restore(game.serialize(state))
   assert.ok(loaded.terrain.density(p.x,p.y,p.z)<0)
-  assert.ok(loaded.terrain.density(p.x,p.y-.56,p.z)>0)
+  assert.ok(loaded.terrain.density(p.x,p.y-1.45,p.z)<0)
+  assert.ok(loaded.terrain.density(p.x,p.y-1.56,p.z)>0)
   const legacy = game.createGame(8).terrain
   legacy.cut({x:p.x,y:p.y,z:p.z,radius:.8})
   legacy.cut({x:p.x,y:p.y,z:p.z,radius:.9,shovel:true})
@@ -44,7 +46,7 @@ test('shovel cuts cannot chip rock but a blast makes a persistent half metre cav
 test('blast destroys intersecting minerals without rewards and preserves quest objects', () => {
   const state = game.createGame(5)
   const ore = state.terrain.depositAt(0,0,0)
-  game.detonate(state,{x:ore.x+.55,y:ore.y,z:ore.z})
+  game.detonate(state,{x:ore.x+1.55,y:ore.y,z:ore.z})
   assert.ok(state.terrain.collected.has(ore.id))
   assert.equal(game.cargoCount(state),0)
   const capsule = state.terrain.detectorTargets.find(item=>item.capsule===0)

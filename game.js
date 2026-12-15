@@ -32,6 +32,7 @@
   let digRequested = false;
   let swing = null;
   let noticeUntil = 0;
+  let respawnAt = 0;
   let kick = 0;
   let stride = 0;
   let target = null;
@@ -78,7 +79,7 @@
     if (Coop.room) return;
     try {
       const {x, y, z, vy} = player;
-      state.position = {x, y, z, yaw, pitch, vy};
+      state.position = screen === 'fallen' ? {...spawn} : {x, y, z, yaw, pitch, vy};
       localStorage.setItem(rules.storageKey, JSON.stringify(rules.serialize(state)));
       lastSaved = performance.now();
     } catch {
@@ -362,8 +363,8 @@
     swing = null;
     mouseDrag = null;
     ui.hud.hidden = next !== 'play';
-    for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
-    if (next !== 'play') {
+    for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat', 'fallen']) ui[overlay].hidden = overlay !== next;
+    if (next !== 'play' && next !== 'fallen') {
       lockAcquired = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
     }
@@ -688,8 +689,12 @@
         if (Coop.room) void roomAction('land',{height});
         const hit = rules.land(state,height);
         if (hit.dead) {
-          resetAtSurface();
-          notify('Ты разбился. Минералы потеряны.');
+          orient();
+          show('fallen');
+          respawnAt = performance.now() + rules.respawnMs;
+          if (!muted && audio?.state === 'running') fieldEffects?.crunch();
+          save();
+          return false;
         } else notify('Падение · −' + hit.damage + ' здоровья');
         save();
       }
@@ -777,11 +782,13 @@
     if (!target || digPending || !canDig()) return;
     let result;
     const predicting = Coop.room && !coopOnline;
-    const soundLocally = Coop.room && !predicting && !target.deposit && target.kind !== 2 && state.charge > 0;
+    const stone = target.kind === 2 || target.kind === 3;
+    const soundLocally = Coop.room && !predicting && !target.deposit && (stone || state.charge > 0);
     if (Coop.room && !predicting) {
       digPending = true;
-      if (soundLocally) {
-        if (!muted && audio?.state === 'running') fieldEffects?.dig();
+      if (soundLocally && !muted && audio?.state === 'running') {
+        if (stone) fieldEffects?.rock();
+        else fieldEffects?.dig();
       }
       result = await roomAction('dig',{depositId:target.deposit?.id});
       digPending = false;
@@ -795,6 +802,8 @@
     }
     const messages = { rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
+    if (!soundLocally && (result.status === 'rock' || result.status === 'solid') &&
+        !muted && audio?.state === 'running') fieldEffects?.rock();
     if (messages[result.status]) {
       notify(messages[result.status]);
       return;
@@ -967,9 +976,16 @@
       camera.position.set(-7.9, 3.45, 9.6);
       camera.rotation.set(-0.15, -0.92, 0);
     }
+    if (screen === 'fallen' && now >= respawnAt) {
+      resetAtSurface();
+      orient();
+      const lostFocus = document.hidden || !document.hasFocus() || (lockAcquired && document.pointerLockElement !== ui.view);
+      show(lostFocus ? 'pause' : 'play');
+      drawHud();
+      save();
+    }
+    const walking = screen === 'play' && move(dt);
     if (screen === 'play') {
-      const walking = move(dt);
-
       sway = walking && player.grounded ? Math.sin(stride) : 0;
       orient(sway * 0.027);
       if (Coop.room) Coop.pose(positionForRoom());
@@ -1254,7 +1270,7 @@
   });
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === ui.view) {
-      if (screen !== 'play') document.exitPointerLock();
+      if (screen !== 'play' && screen !== 'fallen') document.exitPointerLock();
       else lockAcquired = true;
     } else if (lockAcquired && screen === 'play') {
       show('pause');

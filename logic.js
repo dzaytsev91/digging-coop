@@ -224,6 +224,8 @@ const Excavation = (() => {
 
   const dynamitePrice = 100;
   const fuseMs = 3000;
+  const blastRadius = 1.5;
+  const respawnMs = 1000;
   function buyDynamite(state) {
     if (state.credits < dynamitePrice) return false;
     state.credits -= dynamitePrice;
@@ -269,8 +271,8 @@ const Excavation = (() => {
 
   function detonate(state, {x,y,z}) {
     const terrain = state.terrain;
-    if (y > .5 || terrain.bedrock(x,y,z) > .5) return {};
-    const cut = {x,y,z,radius:.5,blast:true};
+    if (y > blastRadius || terrain.bedrock(x,y,z) > blastRadius) return {};
+    const cut = {x,y,z,radius:blastRadius,blast:true};
     const area = terrain.excavate(cut);
     return {area,cut,lampsChanged:removeUnsupportedLamps(state)};
   }
@@ -385,8 +387,9 @@ const Excavation = (() => {
       if (Array.isArray(data.cuts)) {
         for (const edit of data.cuts) {
           if (!edit || ![edit.x, edit.y, edit.z, edit.radius].every(Number.isFinite)) continue;
-          if (Math.abs(edit.x) > edge || Math.abs(edit.z) > edge || edit.y < -layers || edit.y > 1 ||
-              edit.radius < 0.3 || edit.radius > 1.45) continue;
+          const limit = edit.blast ? edge + blastRadius : edge;
+          if (Math.abs(edit.x) > limit || Math.abs(edit.z) > limit || edit.y < -layers || edit.y > (edit.blast ? blastRadius : 1) ||
+              edit.radius < 0.3 || edit.radius > (edit.blast ? blastRadius : 1.45)) continue;
           state.terrain.cut(edit);
         }
       }
@@ -453,7 +456,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
+  return { respawnMs, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

@@ -457,10 +457,26 @@ function makeWorld(container, seed) {
   }
 
   const thrown = new Map();
-  const gem = new T.IcosahedronGeometry(.095,0);
-  const band = new T.TorusGeometry(.088,.012,5,12);
-  const ember = new T.MeshBasicMaterial({color:0xff4821,fog:false});
-  const goldBand = new T.MeshBasicMaterial({color:0xffdd85,fog:false});
+  const stick = new T.Group();
+  const wrapper = new T.MeshBasicMaterial({color:0xe54228,fog:false});
+  const stripe = new T.MeshBasicMaterial({color:0xffdf99,fog:false});
+  const cord = new T.MeshBasicMaterial({color:0xff1426,fog:false,toneMapped:false});
+  const tip = new T.MeshBasicMaterial({color:0xffca51,fog:false,toneMapped:false});
+  const casing = new T.Mesh(new T.CylinderGeometry(.057,.057,.39,12),wrapper);
+  stick.add(casing);
+  const band = new T.CylinderGeometry(.059,.059,.027,12);
+  for (const y of [-.125,.125]) {
+    const ring = new T.Mesh(band,stripe);
+    ring.position.y = y;
+    stick.add(ring);
+  }
+  const curve = new T.QuadraticBezierCurve3(new T.Vector3(0,.19,0),
+    new T.Vector3(-.005,.3,0),new T.Vector3(-.099,.325,0));
+  stick.add(new T.Mesh(new T.TubeGeometry(curve,10,.013,6,false),cord));
+  const spark = new T.Mesh(new T.IcosahedronGeometry(.022,0),tip);
+  spark.position.copy(curve.v2);
+  spark.name = 'spark';
+  stick.add(spark);
   function showThrows(flights,now) {
     for (const [id,mesh] of thrown) {
       if (!flights.some(item=>item.id===id)) {
@@ -471,16 +487,17 @@ function makeWorld(container, seed) {
     for (const flight of flights) {
       let mesh = thrown.get(flight.id);
       if (!mesh) {
-        mesh = new T.Mesh(gem,ember);
-        mesh.add(new T.Mesh(band,goldBand));
-        mesh.children[0].rotation.x = Math.PI/2;
+        mesh = stick.clone();
+        mesh.userData.spark = mesh.getObjectByName('spark');
         scene.add(mesh);
         thrown.set(flight.id,mesh);
       }
       mesh.position.copy(flight);
       const age = Math.max(0,now-flight.started)/1000;
-      mesh.rotation.set(age*5,age*3,0);
-      mesh.scale.setScalar(1+.15*Math.sin(age*10+age*age*4));
+      const resting = !flight.vx && !flight.vy && !flight.vz;
+      if (resting) mesh.rotation.set(0,.42,-Math.PI/2,'YXZ');
+      else mesh.rotation.set(age*5,age*3,age*4,'YXZ');
+      mesh.userData.spark.scale.setScalar(1.1 + .35*Math.sin(age*35) + .18*Math.sin(age*79));
     }
   }
 

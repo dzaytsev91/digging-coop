@@ -277,6 +277,13 @@ test('landing receipts prevent repeated damage and health belongs to one player'
     const {player} = await one.next('result')
     assert.equal(player.health,100)
     assert.deepEqual(player.position,require('../logic.js').spawn)
+    const visibleY = async () => {
+      two.send({type:'syncDigs',actions:[]})
+      return (await two.next('synced')).snapshot.players.find(p=>p.id===player.id).y
+    }
+    assert.equal(await visibleY(),-14)
+    await new Promise(resolve=>setTimeout(resolve,1050))
+    assert.equal(await visibleY(),require('../logic.js').spawn.y)
   } finally {
     clients.forEach(c => c.socket.terminate())
     await server.shutdown()
@@ -451,7 +458,7 @@ test('two miners share one timed throw and a reconnect sees the same crater', as
     await new Promise(resolve=>setTimeout(resolve,2850))
     const {change} = await peer.next('change')
     assert.equal(change.explosion.id,flight.id)
-    assert.equal(change.cut.radius,.5)
+    assert.equal(change.cut.radius,1.5)
     assert.equal(change.cut.blast,true)
     peer.send({type:'syncDigs',actions:[]})
     const after = (await peer.next('synced')).snapshot
