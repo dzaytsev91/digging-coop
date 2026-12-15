@@ -456,6 +456,34 @@ function makeWorld(container, seed) {
     }
   }
 
+  const thrown = new Map();
+  const gem = new T.IcosahedronGeometry(.095,0);
+  const band = new T.TorusGeometry(.088,.012,5,12);
+  const ember = new T.MeshBasicMaterial({color:0xff4821,fog:false});
+  const goldBand = new T.MeshBasicMaterial({color:0xffdd85,fog:false});
+  function showThrows(flights,now) {
+    for (const [id,mesh] of thrown) {
+      if (!flights.some(item=>item.id===id)) {
+        scene.remove(mesh);
+        thrown.delete(id);
+      }
+    }
+    for (const flight of flights) {
+      let mesh = thrown.get(flight.id);
+      if (!mesh) {
+        mesh = new T.Mesh(gem,ember);
+        mesh.add(new T.Mesh(band,goldBand));
+        mesh.children[0].rotation.x = Math.PI/2;
+        scene.add(mesh);
+        thrown.set(flight.id,mesh);
+      }
+      mesh.position.copy(flight);
+      const age = Math.max(0,now-flight.started)/1000;
+      mesh.rotation.set(age*5,age*3,0);
+      mesh.scale.setScalar(1+.15*Math.sin(age*10+age*age*4));
+    }
+  }
+
   function animateDust(dt) {
     for (let i = dust.length - 1; i >= 0; i--) {
       const bit = dust[i];
@@ -818,5 +846,5 @@ function makeWorld(container, seed) {
     renderer.render(scene, camera);
   }
 
-  return { camera, render, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
+  return { camera, render, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
 }

@@ -272,6 +272,23 @@ const Soil = (() => {
     const collected = new Set();
     const buckets = new Map();
     const collapsed = new Set();
+    // Each boulder stays inside its four-metre cell, so a density query needs one lookup.
+    const rocks = [], rockCells = [];
+    for (let d=1; d<=27; d++) for (let i=-2; i<=2; i++) for (let k=-2; k<=2; k++) {
+      if (noise(i,d,k,seed ^ 2053) > .68) continue;
+      const jitter = salt => (noise(i,d,k,seed ^ salt)-.5)*1.4;
+      const rock = {x:i*4+jitter(511),y:-d*4+jitter(353),z:k*4+jitter(787),
+        radius:.76+.42*noise(i,d,k,seed ^ 997)};
+      rockCells[d*25+(i+2)*5+k+2] = rock;
+      rocks.push(rock);
+    }
+    function rockAt(x,y,z) {
+      if (y > -2 || Math.abs(x) >= 10 || Math.abs(z) >= 10) return -Infinity;
+      const p = rockCells[Math.round(-y/4)*25+(Math.round(x/4)+2)*5+Math.round(z/4)+2];
+      if (!p) return -Infinity;
+      const dx=x-p.x, dy=y-p.y, dz=z-p.z;
+      return p.radius - Math.sqrt(dx*dx+dy*dy+dz*dz);
+    }
     const support = supportGraph(density);
     let indexedCuts = 0;
     const deposits = new Map();
@@ -410,6 +427,12 @@ const Soil = (() => {
         }
       }
       if (Array.isArray(edit.collapsed)) collapse(edit.collapsed);
+      if (edit.blast) {
+        for (const ore of nearby(bounds(edit,.6))) {
+          if (ore.mineral !== undefined &&
+              Math.hypot(ore.x-edit.x,ore.y-edit.y,ore.z-edit.z) <= edit.radius+ore.radius) collect(ore.id);
+        }
+      }
       removeLooseOre(bounds(edit, 0.65), onLoose);
       return area;
     }
@@ -445,11 +468,16 @@ const Soil = (() => {
       let solid = -y;
       const edits = buckets.get(key(chunk(x), chunk(y), chunk(z)));
       if (!edits || bedrock(x, y, z) >= 0.04) return solid;
+      let rock;
       for (const edit of edits) {
         const dx = x - edit.x, dy = y - edit.y, dz = z - edit.z;
         if (Math.abs(dx) > edit.radius + 0.2 || Math.abs(dy) > edit.radius + 0.2 ||
             Math.abs(dz) > edit.radius + 0.2) continue;
         let distance;
+        if (edit.blast) {
+          solid = Math.min(solid,Math.sqrt(dx*dx+dy*dy+dz*dz)-edit.radius);
+          continue;
+        }
         if (edit.legacy) {
           const qx = Math.abs(dx) - 0.46, qy = Math.abs(dy) - 0.46, qz = Math.abs(dz) - 0.46;
           distance = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) +
@@ -461,7 +489,9 @@ const Soil = (() => {
         }
         // Smooth minimum softens the creases where successive brush strokes overlap.
         const blend = Math.max(0, 0.24 - Math.abs(solid - distance));
-        solid = Math.min(solid, distance) - blend * blend / 0.96;
+        const carved = Math.min(solid, distance) - blend * blend / 0.96;
+        // Never refill a previous explosion or a tunnel from a pre-rock save.
+        solid = edit.shovel ? Math.min(solid, Math.max(carved, rock ??= rockAt(x,y,z))) : carved;
       }
       return Math.min(-y, Math.max(solid, bedrock(x, y, z)));
     }
@@ -501,7 +531,7 @@ const Soil = (() => {
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
 
-    return { cuts, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
+    return { cuts, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
   return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };

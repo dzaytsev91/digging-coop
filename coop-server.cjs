@@ -161,7 +161,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
 
   function snapshot(room) {
     const {shared} = room;
-    return { chat:room.chat, revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
+    return { flights:shared.flights, serverNow:Date.now(), chat:room.chat, revision:room.revision, seed:shared.seed, cuts:shared.terrain.cuts,
       collected:[...shared.terrain.collected], lamps:shared.placedLamps, found:shared.found,
       won:shared.won, players:roster(room), dayElapsedMs:performance.now()-room.dayStartedAt };
   }
@@ -223,6 +223,15 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       }
       return {...result,point:target.point};
     }
+    if (action.type === 'throw') {
+      if (!action.pose || shared.flights.length >= 32) return {status:'unavailable'};
+      const flight = rules.throwDynamite(state,player.pose);
+      if (!flight) return {status:'unavailable'};
+      flight.id = crypto.randomUUID();
+      shared.flights.push(flight);
+      edit(room,{flight});
+      return {status:'ok'};
+    }
     if (action.type === 'lamp') {
       const target = aim(shared.terrain,player.pose,4.65);
       if (!target || target.point.y >= 0) return {status:'position'};
@@ -257,6 +266,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       case 'sell': changed = rules.exchange(state)>0; break;
       case 'sell-treasures': changed = rules.exchangeTreasures(state)>0; break;
       case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item); break;
+      case 'buy-dynamite': changed = rules.buyDynamite(state); break;
       case 'buy-lamp': changed = rules.buyLamp(state); break;
       case 'recharge': changed = rules.recharge(state,true); break;
       case 'transmit':
@@ -452,6 +462,15 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
   });
   const updates = setInterval(() => {
     for (const room of rooms.values()) {
+      const {shared} = room;
+      for (let i=shared.flights.length-1;i>=0;i--) {
+        const flight = shared.flights[i];
+        if (!rules.advanceThrow(shared.terrain,flight,Date.now())) continue;
+        shared.flights.splice(i,1);
+        const {cut,lampsChanged} = rules.detonate(shared,flight);
+        const {id,x,y,z} = flight;
+        edit(room,{explosion:{id,x,y,z},cut,lamps:lampsChanged ? shared.placedLamps : undefined});
+      }
       if (!room.rosterDirty) continue;
       room.rosterDirty = false;
       broadcast(room,{type:'players',players:roster(room)});

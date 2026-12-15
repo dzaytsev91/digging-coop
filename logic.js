@@ -37,7 +37,7 @@ const Excavation = (() => {
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
     return {
-      seed, health: 100, fallDistance: 0, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      seed, dynamite:0, flights:[], health: 100, fallDistance: 0, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
     };
@@ -108,6 +108,7 @@ const Excavation = (() => {
     state.cargo.fill(0);
     state.treasureCargo.fill(0);
     state.lamps = 0;
+    state.dynamite = 0;
     state.health = 100;
     state.fallDistance = 0;
     state.position = {...spawn};
@@ -123,6 +124,7 @@ const Excavation = (() => {
     const { deposit, point, direction } = target;
     if (deposit && (terrain.collected.has(deposit.id) || !terrain.isExposed(deposit))) return { status: 'empty' };
     if (point && terrain.bedrock(point.x, point.y, point.z) >= -0.025 && !deposit) return { status: 'solid' };
+    if (!deposit && point && terrain.rockAt(point.x,point.y,point.z) >= -.012) return {status:'rock'};
     if (!state.charge) return { status: 'charge' };
 
     if (!deposit && (!point || !direction)) return { status: 'empty' };
@@ -154,6 +156,7 @@ const Excavation = (() => {
       z: point.z + direction.z * inset,
       radius,
     };
+    edit.shovel = true;
     const picked = [];
     let overflow = 0;
     function takeOre(ore) {
@@ -217,6 +220,59 @@ const Excavation = (() => {
       removed = true;
     }
     return removed;
+  }
+
+  const dynamitePrice = 100;
+  const fuseMs = 3000;
+  function buyDynamite(state) {
+    if (state.credits < dynamitePrice) return false;
+    state.credits -= dynamitePrice;
+    state.dynamite++;
+    return true;
+  }
+
+  function throwDynamite(state, pose, started = Date.now()) {
+    if (!state.dynamite) return null;
+    state.dynamite--;
+    const speed = 7, horizontal = speed*Math.cos(pose.pitch);
+    return {started, step:0, x:pose.x, y:pose.y+1.54, z:pose.z,
+      vx:-Math.sin(pose.yaw)*horizontal, vy:speed*Math.sin(pose.pitch), vz:-Math.cos(pose.yaw)*horizontal};
+  }
+
+  // Fixed simulation steps keep the flight independent of frame rate and network latency.
+  function advanceThrow(terrain, ball, now) {
+    const elapsed = Math.min(fuseMs,now-ball.started);
+    const end = Math.floor(elapsed*120/1000);
+    const solid = (x,y,z) => (Math.abs(x)>edge || Math.abs(z)>edge) ? y<=0 : terrain.density(x,y,z)>0;
+    while (ball.step < end) {
+      ball.step++;
+      ball.vy -= gravity/120;
+      const steps = Math.max(1,Math.ceil(Math.abs(ball.vy)/6));
+      const dt = 1/(120*steps);
+      for (let i=0; i<steps; i++) {
+        const x=ball.x+ball.vx*dt, z=ball.z+ball.vz*dt;
+        if (solid(x,ball.y,ball.z)) ball.vx=0;
+        else ball.x=x;
+        if (solid(ball.x,ball.y,z)) ball.vz=0;
+        else ball.z=z;
+        const y=ball.y+ball.vy*dt;
+        if (solid(ball.x,y+Math.sign(ball.vy)*.055,ball.z)) {
+          if (ball.vy<0) ball.vx=ball.vz=0;
+          ball.vy=0;
+          break;
+        }
+        ball.y=y;
+      }
+    }
+    return elapsed >= fuseMs;
+  }
+
+  function detonate(state, {x,y,z}) {
+    const terrain = state.terrain;
+    if (y > .5 || terrain.bedrock(x,y,z) > .5) return {};
+    const cut = {x,y,z,radius:.5,blast:true};
+    const area = terrain.excavate(cut);
+    return {area,cut,lampsChanged:removeUnsupportedLamps(state)};
   }
 
   function mountLamp(state, hit, direction) {
@@ -350,6 +406,11 @@ const Excavation = (() => {
     state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
     state.debt = bounded(data.debt, Number.MAX_SAFE_INTEGER);
     state.lamps = bounded(data.lamps, 125000);
+    state.dynamite = bounded(data.dynamite, 1000000);
+    if (!sharedTerrain && Array.isArray(data.flights)) {
+      state.flights = data.flights.filter(b => b && ['x','y','z','vx','vy','vz','started','step'].every(k => Number.isFinite(b[k])) &&
+        b.step >= 0 && b.step <= 360 && Math.abs(b.vy) <= 64 && typeof b.id === 'string').map(b => ({...b}));
+    }
     if (Array.isArray(data.placedLamps)) {
       state.placedLamps = data.placedLamps.filter(point => point && [point.x, point.y, point.z].every(Number.isFinite) &&
         Math.abs(point.x) <= edge && Math.abs(point.z) <= edge && point.y >= -layers && point.y <= 1)
@@ -392,7 +453,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
+  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

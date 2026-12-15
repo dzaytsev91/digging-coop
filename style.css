@@ -282,3 +282,21 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 #blast-story { margin: 5px 0 10px; }
 #blast-bill { display: block; color: #ffd48b; font-size: 17px; }
 #blast-payment { color: #e2d4c6; font-size: 13px; }
+
+#throw-dynamite { pointer-events: auto; display: flex; align-items: center; gap: 7px; padding: 5px 9px; font-size: .79rem; }
+#throw-dynamite b { color: #ffc184; }
+#throw-dynamite kbd { margin-left: auto; }
+@media (pointer: coarse) {
+  #throw-dynamite { min-height: 36px; }
+  #throw-dynamite kbd { display: none; }
+}
+#throw-timer {
+  position: absolute; top: calc(50% - 65px); left: 50%; transform: translateX(-50%);
+  color: #ffce90; background: #291a13ec; border: 1px solid #aa5a34; border-radius: 7px;
+  padding: 5px 10px; white-space: nowrap; font-size: .82rem; font-weight: 750; font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) and (max-width: 600px) {
+  #prompt { bottom: auto; top: calc(50% + 35px); width: 90%; }
+  .supplies { gap: 4px; }
+  #open-bag { display: flex; padding: 5px 8px; }
+}

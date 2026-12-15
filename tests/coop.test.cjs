@@ -413,3 +413,53 @@ test('a shared hazard disappears for both players and replay bills the digger on
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('two miners share one timed throw and a reconnect sees the same crater', async () => {
+  const game = require('../logic.js')
+  const directory = await mkdtemp(join(tmpdir(),'depth-throw-'))
+  const dataFile = join(directory,'rooms.json')
+  const id = 'a'.repeat(20), token = 'b'.repeat(40)
+  const pose = {...game.spawn,x:3,z:2.1,y:0}
+  const state = {...game.serialize(game.createGame(5)),credits:100,position:pose}
+  const members = [[token,{id:'miner',name:'Miner',pose,state}]]
+  await writeFile(dataFile,JSON.stringify([[id,{shared:{version:7,seed:5},members}]]))
+  const server = createCoopServer({dataFile})
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const base = 'http://127.0.0.1:' + server.address().port
+  const clients = [1,2].map(() => connect(base.replace('http:', 'ws:') + '/ws',base))
+  try {
+    await Promise.all(clients.map(c => c.open))
+    const [miner,peer] = clients
+    miner.send({type:'join',room:id,token})
+    peer.send({type:'join',room:id})
+    await miner.next('joined')
+    await peer.next('joined')
+    miner.send({type:'action',id:1,action:{type:'buy-dynamite',pose}})
+    const purchase = await miner.next('result')
+    assert.equal(purchase.player.credits,0)
+    assert.equal(purchase.player.dynamite,1)
+    miner.send({type:'action',id:2,action:{type:'throw',pose:game.spawn}})
+    assert.equal((await miner.next('result')).player.dynamite,0)
+    const {flight} = (await peer.next('change')).change
+    assert.ok(flight.id)
+    miner.send({type:'action',id:3,action:{type:'throw',pose:game.spawn}})
+    assert.equal((await miner.next('result')).result.status,'unavailable')
+    peer.send({type:'syncDigs',actions:[]})
+    const before = (await peer.next('synced')).snapshot
+    assert.equal(before.flights[0].id,flight.id)
+    assert.equal(before.cuts.length,0)
+    await new Promise(resolve=>setTimeout(resolve,2850))
+    const {change} = await peer.next('change')
+    assert.equal(change.explosion.id,flight.id)
+    assert.equal(change.cut.radius,.5)
+    assert.equal(change.cut.blast,true)
+    peer.send({type:'syncDigs',actions:[]})
+    const after = (await peer.next('synced')).snapshot
+    assert.equal(after.flights.length,0)
+    assert.deepEqual(after.cuts,[change.cut])
+  } finally {
+    clients.forEach(c => c.socket.terminate())
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})

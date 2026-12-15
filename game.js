@@ -93,6 +93,7 @@
   function accountFromRoom(account) {
     state.health = account.health ?? 100;
     for (const key of ['credits','debt','cargo','treasureCargo','levels','charge','lamps']) state[key] = account[key];
+    state.dynamite = account.dynamite ?? 0;
     state.record = Math.max(state.record, account.record);
   }
 
@@ -123,7 +124,7 @@
   }
 
   function sameCut(a,b) {
-    return b && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+    return b && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
       (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }
@@ -184,6 +185,8 @@
       }
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
+    const offset = Date.now() - (snapshot.serverNow ?? Date.now());
+    state.flights = (snapshot.flights ?? []).map(item => ({...item,started:item.started+offset}));
     accountFromRoom(account);
     if (account.blast) showBlast(account.blast);
     if (screen === 'shop') drawShop();
@@ -198,6 +201,11 @@
   function roomChange(change) {
     if (change.revision <= revision) return;
     if (change.cut) world.updateGround(state.terrain,state.terrain.cut(change.cut));
+    if (change.flight) state.flights.push({...change.flight,started:Date.now()});
+    if (change.explosion) {
+      state.flights = state.flights.filter(item=>item.id!==change.explosion.id);
+      explosionEffect(change.explosion);
+    }
     if (change.collected !== undefined) {
       state.terrain.collect(change.collected);
       world.collectDeposit({id:change.collected});
@@ -414,7 +422,7 @@
 
   function openBag() {
     ui['inventory-summary'].textContent = rules.cargoCount(state) + ' / ' + rules.capacity(state, 'bag') +
-      ' мест · Лампы с собой: ' + state.lamps;
+      ' мест · Лампы: ' + state.lamps + ' · Динамит: ' + state.dynamite;
     ui['inventory-items'].replaceChildren(...[...cargoItems(), ...valuableItems()].map(({ore, amount}) => {
       const row = document.createElement('div');
       row.className = 'inventory-entry';
@@ -510,6 +518,8 @@
     ui['buy-lamp'].textContent = 'Купить за ' + rules.lampPrice + ' ₽';
     ui['buy-lamp'].disabled = state.credits < rules.lampPrice;
     ui['shop-lamps'].textContent = state.lamps;
+    ui['shop-dynamite'].textContent = state.dynamite;
+    ui['buy-dynamite'].disabled = state.credits < rules.dynamitePrice;
     ui.transmit.hidden = state.won || !state.found.every(Boolean);
     for (const id of pendingShopButtons) ui[id].disabled = true;
   }
@@ -535,6 +545,8 @@
     ui.stratum.textContent = layerLabel;
     ui.record.textContent = 'Рекорд ' + formatDepth.format(state.record) + ' м';
     ui['lamps-count'].textContent = state.lamps;
+    ui['dynamite-count'].textContent = state.dynamite;
+    ui['throw-dynamite'].disabled = !state.dynamite;
     ui.credits.textContent = state.credits;
     ui.battery.max = rules.capacity(state, 'battery');
     ui.health.value = state.health;
@@ -716,7 +728,7 @@
     const normal = new THREE.Vector3(density(x-e,y,z) - density(x+e,y,z),
       density(x,y-e,z) - density(x,y+e,z), density(x,y,z-e) - density(x,y,z+e)).normalize();
     if (!normal.lengthSq()) normal.copy(ray).negate();
-    return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : 1 };
+    return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : state.terrain.rockAt(x,y,z) >= -.012 ? 3 : 1 };
   }
 
   function label(target) {
@@ -727,6 +739,7 @@
       if (treasure !== undefined) return rules.treasures[treasure].name;
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
+    if (target.kind === 3) return 'Скала · нужен динамит (G)';
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
   }
 
@@ -780,7 +793,7 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+    const messages = { rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
     if (messages[result.status]) {
       notify(messages[result.status]);
@@ -822,6 +835,57 @@
     }
     drawHud();
     save();
+  }
+
+  let throwing = false;
+  async function throwDynamite() {
+    if (screen !== 'play' || throwing) return;
+    if (!state.dynamite) return notify('Купи динамит в магазине за 100 ₽');
+    if (Coop.room) {
+      if (!coopOnline) return notify('Дождись подключения к комнате');
+      throwing = true;
+      const result = await roomAction('throw');
+      throwing = false;
+      if (result?.status !== 'ok') return notify('Не удалось бросить динамит');
+    } else {
+      const flight = rules.throwDynamite(state,positionForRoom());
+      flight.id = String(flight.started) + '-' + Math.random();
+      state.flights.push(flight);
+      save();
+    }
+    drawHud();
+  }
+
+  function explosionEffect(point) {
+    const distance = camera.position.distanceTo(point);
+    if (distance > 35) return;
+    world.burst(point);
+    world.burst(point);
+    if (distance < 7) kick = Math.max(kick,.65);
+    if (!muted && audio?.state === 'running') fieldEffects?.blast();
+  }
+
+  function updateThrows() {
+    const now = Date.now();
+    for (let i=state.flights.length-1;i>=0;i--) {
+      const flight = state.flights[i];
+      if (!rules.advanceThrow(state.terrain,flight,now) || Coop.room) continue;
+      state.flights.splice(i,1);
+      const {area,lampsChanged} = rules.detonate(state,flight);
+      if (area) world.updateGround(state.terrain,area);
+      if (lampsChanged) world.setLamps(state.placedLamps);
+      explosionEffect(flight);
+      save();
+    }
+    const countdown = ui['throw-timer'];
+    const nearby = state.flights.find(item=>camera.position.distanceToSquared(item)<144);
+    if (nearby) {
+      const seconds = Math.max(0,rules.fuseMs-(now-nearby.started))/1000;
+      const text = 'Динамит · ' + seconds.toFixed(1).replace('.',',') + ' с';
+      if (countdown.textContent !== text) countdown.textContent = text;
+    }
+    if (countdown.hidden === !!nearby) countdown.hidden = !nearby;
+    world.showThrows(state.flights,now);
   }
 
   async function installLamp() {
@@ -887,6 +951,7 @@
   function tick(now) {
     const dt = Math.min(0.045, (now - previousTime) / 1000);
     previousTime = now;
+    updateThrows();
     const minute = world.updateDaylight(dayStartedAt === null ? 0 : Math.max(0,now-dayStartedAt));
     if (minute !== minuteOnHud) {
       minuteOnHud = minute;
@@ -949,6 +1014,8 @@
 
   bindShopButton('medkit','medkit',() => rules.heal(state));
   bindShopButton('recharge','recharge',() => rules.recharge(state,true));
+  bindShopButton('buy-dynamite','buy-dynamite',() => rules.buyDynamite(state));
+  ui['throw-dynamite'].addEventListener('click',throwDynamite);
   bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state));
   bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0);
   bindShopButton('sell','sell',() => rules.exchange(state)>0);
@@ -1171,6 +1238,7 @@
       if (!rules.jetpackStats(state).thrust) notify('Реактивный ранец продаётся в магазине');
     }
     if (code === 'KeyL') installLamp();
+    if (code === 'KeyG') throwDynamite();
     if (code === 'KeyF') startDigging();
   });
   document.addEventListener('keyup', event => {
