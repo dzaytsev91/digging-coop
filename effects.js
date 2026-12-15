@@ -13,7 +13,21 @@ function makeFieldEffects(context) {
   const shovels = FieldSamples.dig.map(fromRecording);
   const stone = fromRecording(FieldSamples.pick);
   const coins = fromRecording(FieldSamples.coins);
-  const register = fromRecording(FieldSamples.register);
+  // Render the two rising notes once, with a soft attack and a short bell overtone.
+  const rate = FieldSamples.sampleRate;
+  const saleChime = context.createBuffer(1, Math.round(rate * 0.62), rate);
+  const chime = saleChime.getChannelData(0);
+  for (const [start, frequency, level] of [[0, 523.25, 0.46], [0.115, 783.99, 0.52]]) {
+    const offset = Math.round(start * rate);
+    for (let i = offset; i < chime.length; i++) {
+      const t = (i - offset) / rate;
+      const phase = 2 * Math.PI * frequency * t;
+      const envelope = (1 - Math.exp(-t * 320)) * Math.exp(-t * 8.5);
+      const overtone = 0.23 * Math.sin(phase * 2.01) + 0.09 * Math.sin(phase * 3.97);
+      const fade = Math.min(1, (chime.length - 1 - i) / (rate * 0.04));
+      chime[i] += level * envelope * fade * (Math.sin(phase) + Math.exp(-t * 16) * overtone);
+    }
+  }
 
   function play(buffer, gainValue, pitch = 1) {
     const source = context.createBufferSource();
@@ -103,8 +117,8 @@ function makeFieldEffects(context) {
   return {
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
-    cashDrawer: () => play(register,0.27),
-    cashSale: () => play(coins,0.46),
+    purchase: () => play(coins,0.46),
+    sale: () => play(saleChime,0.24),
     thrust, detectorPing,
   };
 }

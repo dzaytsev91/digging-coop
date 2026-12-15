@@ -294,8 +294,8 @@
 
   function playTradeSound(type) {
     if (muted || audio?.state !== 'running') return;
-    if (type === 'sell' || type === 'sell-treasures') fieldEffects?.cashSale();
-    else if (type !== 'transmit') fieldEffects?.cashDrawer();
+    if (type === 'sell' || type === 'sell-treasures') fieldEffects?.sale();
+    else if (type !== 'transmit') fieldEffects?.purchase();
   }
 
   function notify(message) {
