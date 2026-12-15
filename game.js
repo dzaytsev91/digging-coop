@@ -280,24 +280,22 @@
   }
 
   async function purchase(type, local, extra) {
-    const credits = state.credits;
-    const debt = state.debt;
     if (!Coop.room) {
       const ok = local();
-      if (ok) playPurchaseSound(credits,debt);
+      if (ok) playTradeSound(type);
       return ok;
     }
     const result = await roomAction(type,extra);
     if (result?.status === 'ok' && extra?.item === 'jetpack') state.fuel = rules.jetpackStats(state).seconds;
     if (result?.status === 'shop') notify('Подойди к стойке «Снабжение»');
-    if (result?.status === 'ok') playPurchaseSound(credits,debt);
+    if (result?.status === 'ok') playTradeSound(type);
     return result?.status === 'ok';
   }
 
-  function playPurchaseSound(credits,debt) {
-    if ((state.credits < credits || state.debt > debt) && !muted && audio?.state === 'running') {
-      fieldEffects?.cashDrawer();
-    }
+  function playTradeSound(type) {
+    if (muted || audio?.state !== 'running') return;
+    if (type === 'sell' || type === 'sell-treasures') fieldEffects?.coinDrop();
+    else if (type !== 'transmit') fieldEffects?.cashDrawer();
   }
 
   function notify(message) {
@@ -884,13 +882,10 @@
   ui['close-shop'].addEventListener('click', begin);
   ui['close-bag'].addEventListener('click', begin);
   ui['open-bag'].addEventListener('click', openBag);
-  function bindShopButton(id, type, local, tone) {
+  function bindShopButton(id, type, local) {
     ui[id].addEventListener('click', async () => {
       ui[id].disabled = true;
-      if (await purchase(type,local)) {
-        save();
-        if (tone) sound(tone,0.2);
-      }
+      if (await purchase(type,local)) save();
       drawShop();
     });
   }
@@ -898,8 +893,8 @@
   bindShopButton('medkit','medkit',() => rules.heal(state));
   bindShopButton('recharge','recharge',() => rules.recharge(state,true));
   bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state));
-  bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0,440);
-  bindShopButton('sell','sell',() => rules.exchange(state)>0,440);
+  bindShopButton('sell-treasures','sell-treasures',() => rules.exchangeTreasures(state)>0);
+  bindShopButton('sell','sell',() => rules.exchange(state)>0);
 
   ui.continue.addEventListener('click', begin);
   ui.sound.addEventListener('click', () => {
