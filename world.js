@@ -517,6 +517,24 @@ function makeWorld(container, seed) {
     heldTool.rotation.set(T.MathUtils.lerp(pitch, -1.80, returnStroke) + 0.22 * lift, -0.11, 0.11);
   }
 
+  const detector = new T.Group();
+  detector.name = 'Металлоискатель';
+  camera.add(detector);
+  detector.visible = false;
+  detector.scale.setScalar(0.42);
+  detector.rotation.set(-0.2, 0.34, 0.28);
+  const detectorDark = material(0x243b37, {emissive: 0x14241f});
+  const coil = new T.Mesh(new T.TorusGeometry(0.129, 0.016, 8, 28), detectorDark);
+  coil.rotation.x = -1.03;
+  coil.scale.set(1,1.22,1);
+  coil.position.set(0,0.22,-0.41);
+  detector.add(coil);
+  box(detector, 0.027, 0.038, 0.57, 0, 0.085, -0.15, dark).rotation.x = 0.34;
+  box(detector, 0.145, 0.13, 0.21, 0, 0.115, 0.035, detectorDark);
+  box(detector, 0.139, 0.103, 0.012, 0, 0.122, 0.143, dark);
+  const blankScreen = new T.MeshBasicMaterial({color: 0x101c1b});
+  box(detector, 0.126, 0.087, 0.003, 0, 0.122, 0.15, blankScreen);
+
   const shadowProbe = new T.Raycaster();
   const shadowOrigin = new T.Vector3();
   const shadowHits = [];
@@ -667,6 +685,11 @@ function makeWorld(container, seed) {
       lastShadow = now;
     }
     applyLampLighting();
+    detector.visible = frame.detectorActive;
+    if (detector.visible) {
+      const offset = Math.min(0.22, camera.aspect * 0.15);
+      detector.position.set(-offset, -0.26 + frame.sway * 0.008, -0.58).multiplyScalar(detector.scale.x);
+    }
     heldTool.visible = frame.tool;
     animateShovel(frame);
     blade.scale.setScalar(0.87 + frame.toolLevel * 0.13);

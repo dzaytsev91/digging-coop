@@ -630,10 +630,8 @@
     const dy = player.vy * dt / verticalSteps;
     player.grounded = false;
     for (let i = 0; i < verticalSteps; i++) {
-      const contact = verticalContact(state.terrain, collides, player, dy);
-      player.x = contact.x;
+      const contact = verticalContact(collides, player, dy);
       player.y = contact.y;
-      player.z = contact.z;
       if (contact.blocked) {
         player.grounded = contact.grounded;
         player.vy = 0;
@@ -798,6 +796,7 @@
       fieldEffects?.detectorPing(signal.strength,signal.capsule);
       lastDetectorPing = now;
     }
+    return signal !== null;
   }
 
   function tick(now) {
@@ -813,6 +812,7 @@
     let sway = 0;
     let progress = 0;
     let targetLit = false;
+    let detectorActive = false;
     if (screen === 'intro') {
       camera.position.set(-7.9, 3.45, 9.6);
       camera.rotation.set(-0.15, -0.92, 0);
@@ -824,7 +824,7 @@
       orient(sway * 0.027);
       if (Coop.room) Coop.pose(positionForRoom());
       target = aim();
-      updateDetector(now);
+      detectorActive = updateDetector(now);
       progress = swingAt(now);
       targetLit = !!target && world.isLit(target.point);
       ui.target.textContent = targetLit ? label(target) : '';
@@ -839,7 +839,7 @@
           Math.hypot(player.x - previous.x, player.y - previous.y, player.z - previous.z) > 0.10)) save();
       }
     }
-    world.render({ dt, progress, targetLit, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
+    world.render({ dt, progress, detectorActive, targetLit, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
     kick = Math.max(0, kick - dt * 5.5);
     requestAnimationFrame(tick);
   }
