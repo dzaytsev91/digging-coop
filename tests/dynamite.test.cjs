@@ -77,3 +77,15 @@ test('a falling throw lands on exposed rock and breaks it without piercing the w
   game.detonate(loaded,{x:p.x,y:-111.97,z:p.z})
   assert.ok(loaded.terrain.density(p.x,-112.2,p.z)>0)
 })
+
+test('unobstructed throws land 30 percent farther across different camera angles', () => {
+  const state = game.createGame(5)
+  for (const [pitch,previous] of [[0,3.15],[-.385,2.0544],[-.8,1.1583],[.4,4.1908]]) {
+    state.dynamite = 1
+    const pose = {...game.spawn,pitch,yaw:.7}
+    const ball = game.throwDynamite(state,pose,0)
+    game.advanceThrow(state.terrain,ball,3000)
+    const distance = Math.hypot(ball.x-pose.x,ball.z-pose.z)
+    assert.ok(Math.abs(distance - previous*1.3)<.01)
+  }
+})

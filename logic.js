@@ -236,7 +236,7 @@ const Excavation = (() => {
   function throwDynamite(state, pose, started = Date.now()) {
     if (!state.dynamite) return null;
     state.dynamite--;
-    const speed = 7, horizontal = speed*Math.cos(pose.pitch);
+    const speed = 7, horizontal = 1.3 * speed * Math.cos(pose.pitch);
     return {started, step:0, x:pose.x, y:pose.y+1.54, z:pose.z,
       vx:-Math.sin(pose.yaw)*horizontal, vy:speed*Math.sin(pose.pitch), vz:-Math.cos(pose.yaw)*horizontal};
   }
