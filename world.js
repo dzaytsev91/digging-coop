@@ -446,6 +446,34 @@ function makeWorld(container, seed) {
   });
   const fixturesList = [];
 
+  // One depth-tested batch keeps even subpixel bulbs visible down a long shaft.
+  const halos = new T.Points(new T.BufferGeometry(), new T.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    vertexShader: `
+      varying float strength;
+      void main() {
+        vec4 eye = modelViewMatrix * vec4(position, 1.);
+        float d = length(eye.xyz);
+        strength = smoothstep(2., 12., d);
+        eye.xyz *= 1. - .135 / max(.2, d);
+        gl_Position = projectionMatrix * eye;
+        gl_PointSize = clamp(280. / max(1., d), 15., 70.);
+      }`,
+    fragmentShader: `
+      varying float strength;
+      void main() {
+        float r = length(gl_PointCoord - .5) * 2.;
+        float halo = pow(max(0., 1. - r), 2.);
+        float core = 1. - smoothstep(.08, .28, r);
+        gl_FragColor = vec4(vec3(1., .63, .22) * halo * .85 + vec3(1., .89, .61) * core, strength);
+      }`,
+  }));
+  halos.frustumCulled = false;
+  halos.visible = false;
+  scene.add(halos);
+  let halosDirty = false;
+
+
   function addLamp(point) {
     const fixture = new T.Group();
     fixture.position.set(point.x, point.y, point.z);
@@ -467,6 +495,7 @@ function makeWorld(container, seed) {
     });
     fixtures.add(fixture);
     fixturesList.push(fixture);
+    halosDirty = true;
     shadowDirty = true;
   }
 
@@ -474,14 +503,20 @@ function makeWorld(container, seed) {
     fixtures.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
     fixtures.clear();
     fixturesList.length = 0;
+    halosDirty = true;
     shadowDirty = true;
     for (const point of points) addLamp(point);
   }
 
   function applyLampLighting() {
+    if (halosDirty) {
+      halos.geometry.dispose();
+      halos.geometry = new T.BufferGeometry().setFromPoints(fixturesList.map(fixture => fixture.position));
+      halos.visible = fixturesList.length > 0;
+      halosDirty = false;
+    }
     const nearest = fixturesList
       .map(fixture => ({ position: fixture.position, distance: fixture.position.distanceToSquared(camera.position) }))
-      .filter(fixture => fixture.distance < 19 ** 2)
       .sort((a, b) => a.distance - b.distance);
     lampLights.forEach((light, index) => {
       const fixture = nearest[index];

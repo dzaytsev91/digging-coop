@@ -191,16 +191,27 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 #coop-ping[data-quality="slow"] { color: var(--accent); }
 #coop-players { font-size: .73rem; }
 
-#update-dialog {
-  width: min(540px, calc(100% - 28px));
-  color: var(--ink);
-  border-top: 4px solid var(--accent);
-  background: #19221e;
+#update-banner {
+  position: absolute; z-index: 6; top: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 5px 6px 5px 16px;
+  max-width: calc(100% - 24px); color: #242014; background: var(--accent);
+  border-radius: 10px; box-shadow: 0 4px 18px #10161055; font-size: .9rem;
 }
-#update-dialog::backdrop { background: #09120fcc; backdrop-filter: blur(5px); }
-#update-dialog .eyebrow { color: var(--mint); }
-#update-title { margin-top: 16px; font-size: clamp(2rem, 6vw, 3rem); }
-#update-dialog p { font-size: 1.05rem; }
-@media (max-width: 430px) {
-  #update-dialog button { width: 100%; }
+#update-banner button { border-radius: 6px; min-height: 34px; }
+#update-now { background: #19221e; color: var(--ink); padding: 6px 12px; font-weight: 650; }
+#update-now:hover { background: #33423a; }
+#update-later { background: transparent; font-size: 1.4rem; width: 34px; }
+#update-later:hover { background: #2420141a; }
+@media (max-width: 930px) {
+  #update-banner { left: 12px; top: 9px; transform: none; gap: 6px; font-size: .8rem; padding-left: 10px; }
+  #update-banner:not([hidden]) + .top .site { visibility: hidden; }
 }
+@media (max-width: 460px) {
+  #update-banner { gap: 3px; max-width: calc(100% - 76px); }
+  #update-banner strong { line-height: 1.1; }
+  #update-now { padding: 6px 8px; }
+  #update-banner:not([hidden]) + .top #sound { font-size: 0; width: 44px; padding: 6px; }
+  #update-banner:not([hidden]) + .top #sound::before { content: '🔊'; font-size: 1rem; }
+  #update-banner:not([hidden]) + .top #sound[aria-pressed="true"]::before { content: '🔇'; }
+}
+#update-banner:not([hidden]) ~ .overlay:not(.intro) { padding-top: 68px; }

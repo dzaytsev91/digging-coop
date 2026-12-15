@@ -4,25 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.26">
+  <meta name="game-release" content="7.27">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.25">
+  <link rel="stylesheet" href="style.css?v=7.27">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="terrain.js?v=7.23"></script>
   <script defer src="logic.js?v=7.23"></script>
   <script defer src="terrain-mesh.js?v=7.21"></script>
   <script defer src="daylight.js?v=7.26"></script>
-  <script defer src="field-samples.js?v=7.26"></script>
-  <script defer src="effects.js?v=7.26"></script>
-  <script defer src="world.js?v=7.26"></script>
+  <script defer src="field-samples.js?v=7.27"></script>
+  <script defer src="effects.js?v=7.27"></script>
+  <script defer src="world.js?v=7.27"></script>
   <script defer src="coop.js?v=7.19"></script>
-  <script defer src="game.js?v=7.26"></script>
+  <script defer src="game.js?v=7.27"></script>
 </head>
 <body>
   <main id="game">
     <div id="view" aria-label="Трёхмерная площадка раскопок"></div>
     <div class="vignette"></div>
+    <aside id="update-banner" aria-label="Обновление игры" hidden>
+      <strong role="status">Новая версия <span id="update-version"></span></strong>
+      <button id="update-now">Обновить</button>
+      <button id="update-later" aria-label="Скрыть уведомление об обновлении">×</button>
+    </aside>
     <header class="top">
       <div class="site"><span class="mark" aria-hidden="true">◈</span><div><strong>ГЛУБИННЫЙ СИГНАЛ</strong><small>Полевой журнал · Геостанция</small></div></div>
       <button class="quiet" id="sound" aria-pressed="false">Звук включён</button>
@@ -170,15 +175,6 @@
         <button id="continue" class="primary">Вернуться на площадку</button>
       </div>
     </section>
-    <dialog id="update-dialog" class="panel" aria-labelledby="update-title" aria-describedby="update-message">
-      <span class="eyebrow"><span class="status-light"></span> ВЕРСИЯ <span id="update-version"></span></span>
-      <h2 id="update-title">Игра обновилась</h2>
-      <p id="update-message">Обновите страницу, чтобы играть в новую версию.</p>
-      <div class="intro-actions">
-        <button id="update-now" class="primary">Обновить страницу</button>
-        <button id="update-later" class="secondary">Позже</button>
-      </div>
-    </dialog>
   </main>
 </body>
 </html>

@@ -12,7 +12,7 @@ function makeFieldEffects(context) {
 
   const shovels = FieldSamples.dig.map(fromRecording);
   const stone = fromRecording(FieldSamples.pick);
-  const drawer = fromRecording(FieldSamples.drawer);
+  const coins = fromRecording(FieldSamples.coins);
   const register = fromRecording(FieldSamples.register);
 
   function play(buffer, gainValue, pitch = 1) {
@@ -103,8 +103,8 @@ function makeFieldEffects(context) {
   return {
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
-    cashDrawer: () => play(drawer,0.29),
-    cashSale: () => play(register,0.27),
+    cashDrawer: () => play(register,0.27),
+    cashSale: () => play(coins,0.46),
     thrust, detectorPing,
   };
 }

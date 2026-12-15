@@ -992,7 +992,6 @@
 
   const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   document.addEventListener('keydown', event => {
-    if (ui['update-dialog'].open) return;
     if (event.code === 'Tab' && !event.repeat && (screen === 'play' || screen === 'inventory')) {
       event.preventDefault();
       if (screen === 'play') openBag();
@@ -1153,7 +1152,7 @@
   ui['copy-invite'].addEventListener('click', () => copyRoom(ui['coop-status']));
   ui['pause-invite'].addEventListener('click', () => copyRoom(ui['pause-link']));
 
-  const updateDialog = ui['update-dialog'];
+  const updateBanner = ui['update-banner'];
   let announced = document.querySelector('meta[name="game-release"]').content;
   let checking = false;
 
@@ -1168,7 +1167,7 @@
   }
 
   async function checkRelease() {
-    if (checking || document.hidden || updateDialog.open || location.protocol === 'file:') return;
+    if (checking || document.hidden || location.protocol === 'file:') return;
     checking = true;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
@@ -1182,8 +1181,7 @@
           digPending || (coopPlayer && !coopOnline)) return;
       announced = version;
       ui['update-version'].textContent = version;
-      if (screen === 'play') show('update');
-      updateDialog.showModal();
+      updateBanner.hidden = false;
     } catch {
       // An unavailable version check must not interrupt the game.
     } finally {
@@ -1198,12 +1196,7 @@
     url.searchParams.set('v', announced);
     location.replace(url.href);
   });
-  ui['update-later'].addEventListener('click', () => updateDialog.close());
-  updateDialog.addEventListener('close', () => {
-    if (screen !== 'update') return;
-    if (canDig()) begin();
-    else show('pause');
-  });
+  ui['update-later'].addEventListener('click', () => { updateBanner.hidden = true; });
   document.addEventListener('visibilitychange', checkRelease);
   window.addEventListener('online', checkRelease);
   setInterval(checkRelease, 60000);
