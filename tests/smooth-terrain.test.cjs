@@ -43,3 +43,41 @@ test('old saves keep mined areas and collected capsule progress', () => {
   assert.equal(restored.credits, 21)
   assert.equal(restored.charge, 12)
 })
+
+test('a ground strike collects freed ore once, without rewarding a save replay', () => {
+  const state = createGame(5)
+  const ore = state.terrain.depositAt(0,1,0)
+  const {x,y,z} = ore
+  const charge = state.charge
+  const hit = excavate(state,{point:{x,y:y+0.37*0.33,z},direction:{x:0,y:-1,z:0}})
+  assert.equal(hit.status,'dug')
+  assert.equal(state.cargo[ore.mineral],1)
+  assert.equal(state.charge,charge-1)
+  assert.equal(excavate(state,{deposit:ore}).status,'empty')
+  const saved = restore(JSON.parse(JSON.stringify(serialize(state))))
+  assert.deepEqual(saved.cargo,state.cargo)
+  assert.equal(saved.terrain.depositAt(0,1,0),undefined)
+})
+
+test('direct mineral hits cut soil and give the target priority in the last slot', () => {
+  const state = createGame(5)
+  const ore = state.terrain.depositAt(0,1,0)
+  const {x,y,z} = ore
+  state.terrain.cut({x,y:y+0.5,z,radius:0.41})
+  state.levels.radius = 5
+  state.cargo[2] = 7
+  const charge = state.charge
+  assert.ok(state.terrain.density(x,y,z)>0)
+  const hit = excavate(state,{deposit:ore})
+  assert.equal(hit.status,'ore')
+  assert.ok(hit.area)
+  assert.ok(state.terrain.density(x,y,z)<0)
+  assert.equal(state.terrain.cuts.length,2)
+  assert.equal(state.charge,charge-1)
+  assert.equal(state.cargo[ore.mineral],1)
+  assert.equal(state.cargo.reduce((a,b)=>a+b),8)
+  const peer = createGame(5)
+  state.terrain.cuts.forEach(edit => peer.terrain.cut(edit))
+  assert.deepEqual(peer.terrain.collected,state.terrain.collected)
+  assert.equal(peer.cargo.reduce((a,b)=>a+b),0)
+})

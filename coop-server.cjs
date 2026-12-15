@@ -202,9 +202,10 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       state.found = shared.found;
       state.placedLamps = shared.placedLamps;
       const result = rules.excavate(state,target);
-      if (result.area) edit(room,{cut:shared.terrain.cuts.at(-1),lamps:result.lampsChanged ? shared.placedLamps : undefined});
-      if (target.deposit && shared.terrain.collected.has(target.deposit.id) &&
-          ['ore','capsule','treasure'].includes(result.status)) {
+      if (result.area) {
+        edit(room,{cut:shared.terrain.cuts.at(-1),collected:target.deposit?.id,
+          lamps:result.lampsChanged ? shared.placedLamps : undefined});
+      } else if (['capsule','treasure'].includes(result.status)) {
         edit(room,{collected:target.deposit.id,found:shared.found});
       }
       return {...result,point:target.point};

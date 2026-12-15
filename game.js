@@ -755,8 +755,13 @@
       }
       else fieldEffects?.pick(result.status !== 'ore' || result.index >= 2);
     }
-    if (result.status === 'ore') {
-      notify('+1 · ' + rules.minerals[result.index].name);
+    const picked = result.picked ?? (result.status === 'ore' ? [result.index] : []);
+    if (picked.length || result.overflow) {
+      const counts = new Map();
+      for (const index of picked) counts.set(index, (counts.get(index) ?? 0) + 1);
+      const lines = [...counts].map(([index, count]) => '+' + count + ' · ' + rules.minerals[index].name);
+      if (result.overflow) lines.push('Не поместилось в рюкзак: ' + result.overflow);
+      notify(lines.join('  /  '));
     }
     if (result.status === 'treasure') {
       const find = rules.treasures[result.index];

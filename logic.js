@@ -110,9 +110,11 @@ const Excavation = (() => {
     if (point && terrain.bedrock(point.x, point.y, point.z) >= -0.025 && !deposit) return { status: 'solid' };
     if (!state.charge) return { status: 'charge' };
 
+    if (!deposit && (!point || !direction)) return { status: 'empty' };
+    let slots = capacity(state, 'bag') - cargoCount(state);
+    if (deposit?.mineral !== undefined && !slots) return { status: 'full' };
+    state.charge--;
     if (deposit) {
-      if (deposit.capsule === undefined && deposit.treasure === undefined && cargoCount(state) >= capacity(state, 'bag')) return { status: 'full' };
-      state.charge--;
       terrain.collect(deposit.id);
       if (deposit.capsule !== undefined) {
         const index = deposit.capsule;
@@ -124,24 +126,32 @@ const Excavation = (() => {
         state.treasureCargo[index]++;
         return { status: 'treasure', index };
       }
-      const index = deposit.mineral;
-      state.cargo[index]++;
-      return { status: 'ore', index };
     }
 
-    if (!point || !direction) return { status: 'empty' };
     const radius = shovelRadius(state);
     const inset = radius * 0.33;
-    const edit = {
+    const edit = deposit ? {x:deposit.x, y:deposit.y, z:deposit.z, radius} : {
       x: point.x + direction.x * inset,
       y: point.y + direction.y * inset,
       z: point.z + direction.z * inset,
       radius,
     };
-    state.charge--;
-    const area = terrain.excavate(edit);
+    const picked = [];
+    let overflow = 0;
+    function takeOre(ore) {
+      if (slots <= 0) {
+        overflow++;
+        return;
+      }
+      slots--;
+      state.cargo[ore.mineral]++;
+      picked.push(ore.mineral);
+    }
+    // Reserve the aimed mineral first. Only the live strike awards loose ore, never a replay.
+    if (deposit) takeOre(deposit);
+    const area = terrain.excavate(edit, takeOre);
     const lampsChanged = removeUnsupportedLamps(state);
-    return { status: 'dug', area, lampsChanged };
+    return { status: deposit ? 'ore' : 'dug', index: deposit?.mineral, area, lampsChanged, picked, overflow };
   }
 
   function shovelRadius(state) {

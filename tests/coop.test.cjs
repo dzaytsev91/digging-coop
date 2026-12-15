@@ -278,3 +278,48 @@ test('landing receipts prevent repeated damage and health belongs to one player'
     await server.shutdown()
   }
 })
+
+test('a direct ore strike syncs its soil cut and awards only the miner, once', async () => {
+  const server = createCoopServer()
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const base = 'http://127.0.0.1:' + server.address().port
+  const clients = [1,2].map(() => connect(base.replace('http:', 'ws:') + '/ws',base))
+  try {
+    await Promise.all(clients.map(c => c.open))
+    const [miner,peer] = clients
+    miner.send({type:'create'})
+    const {id} = await miner.next('created')
+    for (const c of clients) c.send({type:'join',room:id})
+    const {snapshot} = await miner.next('joined')
+    await peer.next('joined')
+    const game = require('../logic.js')
+    const terrain = game.createGame(snapshot.seed).terrain
+    const ore = terrain.depositAt(0,0,0)
+    const pose = {x:ore.x,y:0,z:ore.z,yaw:0,pitch:-1.569}
+    const actions = [
+      {type:'dig',digId:'a'.repeat(32),age:1100,pose},
+      {type:'dig',digId:'b'.repeat(32),age:100,pose,depositId:ore.id},
+    ]
+    miner.send({type:'syncDigs',actions})
+    const result = await miner.next('synced')
+    assert.equal(result.rejected,0)
+    assert.equal(result.player.charge,46)
+    assert.equal(result.player.cargo[ore.mineral],1)
+    for (let i=0;i<2;i++) {
+      const {change} = await peer.next('change')
+      terrain.cut(change.cut)
+      if (i===1) assert.equal(change.collected,ore.id)
+    }
+    assert.ok(terrain.density(ore.x,ore.y,ore.z)<0)
+    assert.ok(terrain.collected.has(ore.id))
+    peer.send({type:'syncDigs',actions:[]})
+    assert.equal(game.cargoCount((await peer.next('synced')).player),0)
+    miner.send({type:'syncDigs',actions})
+    const replay = await miner.next('synced')
+    assert.equal(replay.snapshot.cuts.length,2)
+    assert.deepEqual(replay.player.cargo,result.player.cargo)
+  } finally {
+    clients.forEach(c => c.socket.terminate())
+    await server.shutdown()
+  }
+})

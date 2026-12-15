@@ -352,7 +352,7 @@ const Soil = (() => {
     const cellAt = (x,y,z) => supportId(Math.floor((x+edge)/supportStep),
       Math.floor(-y/supportStep),Math.floor((z+edge)/supportStep));
 
-    function removeLooseOre(area) {
+    function removeLooseOre(area, onLoose) {
       for (const ore of nearby(area)) {
         if (ore.mineral === undefined) continue;
         const {x, y, z, radius} = ore;
@@ -361,7 +361,10 @@ const Soil = (() => {
         const reach = radius * 0.75;
         const attached = directions.some(([dx, dy, dz]) =>
           density(x + dx * reach, y + dy * reach, z + dz * reach) > 0);
-        if (!attached) collect(ore.id);
+        if (!attached) {
+          collect(ore.id);
+          onLoose?.(ore);
+        }
       }
     }
 
@@ -371,7 +374,7 @@ const Soil = (() => {
       }
     }
 
-    function cut(edit) {
+    function cut(edit, onLoose) {
       cuts.push(edit);
       // Include a margin so normals sampled across chunk borders see the same cavity.
       const area = bounds(edit, 0.22);
@@ -386,11 +389,11 @@ const Soil = (() => {
         }
       }
       if (Array.isArray(edit.collapsed)) collapse(edit.collapsed);
-      removeLooseOre(bounds(edit, 0.65));
+      removeLooseOre(bounds(edit, 0.65), onLoose);
       return area;
     }
 
-    function settle() {
+    function settle(onLoose) {
       if (indexedCuts === cuts.length) return;
       for (; indexedCuts < cuts.length; indexedCuts++) support.update(bounds(cuts[indexedCuts], 0.22));
       const cells = support.detach();
@@ -398,12 +401,12 @@ const Soil = (() => {
       const edit = cuts.at(-1);
       edit.collapsed = (edit.collapsed ?? []).concat(cells);
       collapse(cells);
-      removeLooseOre(bounds(edit, 0.65));
+      removeLooseOre(bounds(edit, 0.65), onLoose);
     }
 
-    function excavate(edit) {
-      cut(edit);
-      settle();
+    function excavate(edit, onLoose) {
+      cut(edit, onLoose);
+      settle(onLoose);
       return bounds(edit, 0.22);
     }
 
