@@ -46,6 +46,7 @@
   let lastHud = 0;
   let minuteOnHud = -1;
   let lockAcquired = false;
+  let chatEscapeDown = false;
   let coopPlayer = null;
   let coopName = '';
   let rosterText = '';
@@ -336,6 +337,7 @@
   }
 
   function show(next) {
+    chatEscapeDown = false;
     screen = next;
     fieldEffects?.thrust(0);
     keys.clear();
@@ -1080,7 +1082,8 @@
     if (screen === 'chat') {
       if (escape) {
         event.preventDefault();
-        closeChat();
+        // Reacquiring pointer lock while Esc is down can immediately trigger pause.
+        chatEscapeDown = true;
       }
       return;
     }
@@ -1118,6 +1121,12 @@
     if (code === 'KeyF') startDigging();
   });
   document.addEventListener('keyup', event => {
+    if (chatEscapeDown && (event.key === 'Escape' || event.code === 'Escape')) {
+      event.preventDefault();
+      chatEscapeDown = false;
+      if (screen === 'chat') closeChat();
+      return;
+    }
     keys.delete(event.code);
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') keys.delete('Jetpack');
     if (event.code === 'KeyF') digging = false;
@@ -1132,6 +1141,7 @@
   });
   document.addEventListener('pointerlockerror', () => { lockAcquired = false; });
   window.addEventListener('blur', () => {
+    chatEscapeDown = false;
     if (screen === 'play') show('pause');
   });
   window.addEventListener('pagehide', save);
