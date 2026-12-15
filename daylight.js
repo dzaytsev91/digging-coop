@@ -31,6 +31,13 @@ const Daylight = (() => {
     };
   }
 
+  function atElapsed(milliseconds) {
+    // Start the first day in full morning light and give it the full day duration.
+    const morning = dayDuration / 4;
+    const phase = milliseconds < dayDuration ? morning + (dayDuration - morning) * milliseconds / dayDuration : milliseconds;
+    return atTime(phase);
+  }
+
   function visibility(terrain, point, light) {
     if (light.y <= 0) return false;
     if (point.y >= 0) return true;
@@ -103,7 +110,7 @@ const Daylight = (() => {
     return { spacing, width, layers, data, rebuild, exposureAt };
   }
 
-  return { atTime, visibility, createDiffuseField };
+  return { atTime, atElapsed, visibility, createDiffuseField };
 })();
 
 if (typeof module !== 'undefined') module.exports = Daylight;

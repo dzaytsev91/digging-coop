@@ -59,6 +59,18 @@ test('sunlight crosses the sky at an angle and turns off at night on a repeating
   assert.deepEqual(Daylight.atTime(10 * minute), morning)
 })
 
+test('an expedition starts at a bright 09:00 and keeps the two-to-one day and night cycle', () => {
+  const minute = 60_000
+  const start = Daylight.atElapsed(0)
+  assert.equal(start.minuteOfDay, 9 * 60)
+  assert.equal(start.direct, 1)
+  assert.equal(start.ambient, 1)
+  assert.equal(start.moon, 0)
+  assert.equal(Daylight.atElapsed(6 * minute).minuteOfDay, 18 * 60)
+  assert.equal(Daylight.atElapsed(9 * minute).minuteOfDay, 6 * 60)
+  assert.deepEqual(Daylight.atElapsed(10.5 * minute), start)
+})
+
 test('moonlight moves across the night sky and is blocked by rock', () => {
   const minute = 60_000
   const rise = Daylight.atTime(6.375 * minute)

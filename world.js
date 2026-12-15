@@ -29,7 +29,7 @@ function makeWorld(container, seed) {
   window.addEventListener('resize', resize);
   resize();
 
-  let daylight = Daylight.atTime(0);
+  let daylight = Daylight.atElapsed(0);
   const skyDirection = new T.Vector3().copy(daylight.direction);
   const moonDirection = new T.Vector3().copy(daylight.moonDirection);
   const lightDirection = skyDirection.clone();
@@ -343,7 +343,7 @@ function makeWorld(container, seed) {
 
   function updateDaylight(milliseconds) {
     const previous = daylight;
-    daylight = Daylight.atTime(milliseconds);
+    daylight = Daylight.atElapsed(milliseconds);
     skyDirection.copy(daylight.direction);
     moonDirection.copy(daylight.moonDirection);
     sky.material.uniforms.direct.value = daylight.direct;

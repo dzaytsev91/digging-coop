@@ -31,6 +31,7 @@ const Coop = (() => {
     }
     let backoff = 350;
     let stopped = false;
+    let hasJoined = false;
     let smoothed;
 
     function start() {
@@ -74,12 +75,13 @@ const Coop = (() => {
         send(socket,{type:'ping',id:ping.id});
       }
 
-      socket.addEventListener('open',() => send(socket,{type:'join',room,token,nickname}));
+      socket.addEventListener('open',() => send(socket,{type:'join',room,token,nickname,resumeClock:hasJoined}));
       socket.addEventListener('message', event => {
         if (active !== socket) return;
         const message = JSON.parse(event.data);
         switch (message.type) {
           case 'joined':
+            hasJoined = true;
             token = message.token;
             for (const storageName of ['sessionStorage','localStorage']) {
               try { window[storageName].setItem(tokenKey,token); } catch {}

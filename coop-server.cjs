@@ -379,7 +379,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
         }
         const joinedAt = performance.now();
         if (room.dayStartedAt === null ||
-            (room.emptySince !== null && joinedAt-room.emptySince >= roomClockIdleMs)) {
+            (room.emptySince !== null && (message.resumeClock === false || joinedAt-room.emptySince >= roomClockIdleMs))) {
           room.dayStartedAt = joinedAt;
         }
         room.emptySince = null;
