@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.24">
+  <meta name="game-release" content="7.25">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.19">
+  <link rel="stylesheet" href="style.css?v=7.25">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="terrain.js?v=7.23"></script>
   <script defer src="logic.js?v=7.23"></script>
@@ -17,7 +17,7 @@
   <script defer src="effects.js?v=7.24"></script>
   <script defer src="world.js?v=7.17"></script>
   <script defer src="coop.js?v=7.19"></script>
-  <script defer src="game.js?v=7.24"></script>
+  <script defer src="game.js?v=7.25"></script>
 </head>
 <body>
   <main id="game">
@@ -170,6 +170,15 @@
         <button id="continue" class="primary">Вернуться на площадку</button>
       </div>
     </section>
+    <dialog id="update-dialog" class="panel" aria-labelledby="update-title" aria-describedby="update-message">
+      <span class="eyebrow"><span class="status-light"></span> ВЕРСИЯ <span id="update-version"></span></span>
+      <h2 id="update-title">Игра обновилась</h2>
+      <p id="update-message">Обновите страницу, чтобы играть в новую версию.</p>
+      <div class="intro-actions">
+        <button id="update-now" class="primary">Обновить страницу</button>
+        <button id="update-later" class="secondary">Позже</button>
+      </div>
+    </dialog>
   </main>
 </body>
 </html>

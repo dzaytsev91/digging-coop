@@ -190,3 +190,17 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 .coop-connection { margin-bottom: 5px; font-variant-numeric: tabular-nums; }
 #coop-ping[data-quality="slow"] { color: var(--accent); }
 #coop-players { font-size: .73rem; }
+
+#update-dialog {
+  width: min(540px, calc(100% - 28px));
+  color: var(--ink);
+  border-top: 4px solid var(--accent);
+  background: #19221e;
+}
+#update-dialog::backdrop { background: #09120fcc; backdrop-filter: blur(5px); }
+#update-dialog .eyebrow { color: var(--mint); }
+#update-title { margin-top: 16px; font-size: clamp(2rem, 6vw, 3rem); }
+#update-dialog p { font-size: 1.05rem; }
+@media (max-width: 430px) {
+  #update-dialog button { width: 100%; }
+}

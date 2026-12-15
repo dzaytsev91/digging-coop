@@ -992,6 +992,7 @@
 
   const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   document.addEventListener('keydown', event => {
+    if (ui['update-dialog'].open) return;
     if (event.code === 'Tab' && !event.repeat && (screen === 'play' || screen === 'inventory')) {
       event.preventDefault();
       if (screen === 'play') openBag();
@@ -1151,6 +1152,62 @@
   }
   ui['copy-invite'].addEventListener('click', () => copyRoom(ui['coop-status']));
   ui['pause-invite'].addEventListener('click', () => copyRoom(ui['pause-link']));
+
+  const updateDialog = ui['update-dialog'];
+  let announced = document.querySelector('meta[name="game-release"]').content;
+  let checking = false;
+
+  function newerRelease(version) {
+    const current = announced.split('.').map(Number);
+    const next = version.split('.').map(Number);
+    for (let i = 0; i < Math.max(current.length,next.length); i++) {
+      const diff = (next[i] ?? 0) - (current[i] ?? 0);
+      if (diff) return diff > 0;
+    }
+    return false;
+  }
+
+  async function checkRelease() {
+    if (checking || document.hidden || updateDialog.open || location.protocol === 'file:') return;
+    checking = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      // Read the published client, since the coop server may deploy at a different time.
+      const response = await fetch('index.html?check=' + Date.now(), {cache:'no-store',signal:controller.signal});
+      if (!response.ok) return;
+      const html = await response.text();
+      const version = html.match(/<meta name="game-release" content="(\d+(?:\.\d+)+)"/)?.[1];
+      if (!version || !newerRelease(version) || document.hidden || enteringRoom || rescuePending ||
+          digPending || (coopPlayer && !coopOnline)) return;
+      announced = version;
+      ui['update-version'].textContent = version;
+      if (screen === 'play') show('update');
+      updateDialog.showModal();
+    } catch {
+      // An unavailable version check must not interrupt the game.
+    } finally {
+      clearTimeout(timeout);
+      checking = false;
+    }
+  }
+
+  ui['update-now'].addEventListener('click', () => {
+    save();
+    const url = new URL(location.href);
+    url.searchParams.set('v', announced);
+    location.replace(url.href);
+  });
+  ui['update-later'].addEventListener('click', () => updateDialog.close());
+  updateDialog.addEventListener('close', () => {
+    if (screen !== 'update') return;
+    if (canDig()) begin();
+    else show('pause');
+  });
+  document.addEventListener('visibilitychange', checkRelease);
+  window.addEventListener('online', checkRelease);
+  setInterval(checkRelease, 60000);
+  checkRelease();
 
   requestAnimationFrame(tick);
 })();
