@@ -6,7 +6,7 @@
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
-  const spawn = { x: 0.5, y: 0.14, z: 4.7 };
+  const spawn = rules.spawn;
   let state = Coop.room ? rules.createGame(5) : load();
   let world;
   try {
@@ -50,6 +50,7 @@
   let coopName = '';
   let rosterText = '';
   let coopOnline = false;
+  let rescuePending = false;
   let enteringRoom = false;
   let graceUntil = 0;
   let graceTimer;
@@ -149,10 +150,10 @@
   function roomSnapshot(snapshot, account, rejectedDigs) {
     if (Number.isFinite(snapshot.dayElapsedMs)) dayStartedAt = performance.now()-snapshot.dayElapsedMs;
     coopName = account.name;
-    if (!coopPlayer) {
+    if (!coopPlayer || rescuePending) {
       coopPlayer = account.id;
       const position = account.position ?? spawn;
-      Object.assign(player, position);
+      Object.assign(player, position, {grounded: false});
       Object.assign(lastClear, player);
       yaw = position.yaw ?? 0;
       pitch = position.pitch ?? -0.385;
@@ -178,6 +179,10 @@
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
     accountFromRoom(account);
+    if (rescuePending) {
+      rescuePending = false;
+      show('pause');
+    }
     roomPlayers(snapshot.players);
   }
 
@@ -205,6 +210,7 @@
   function roomConnection(online, reason) {
     const wasOnline = coopOnline;
     coopOnline = online;
+    if (screen === 'evacuation') drawRescue();
     if (!online && wasOnline && !reason) {
       reconnectAnchor = {...player};
       graceUntil = performance.now() + 5000;
@@ -333,7 +339,7 @@
     swing = null;
     mouseDrag = null;
     ui.hud.hidden = next !== 'play';
-    for (const overlay of ['intro', 'pause', 'shop', 'inventory', 'ending']) ui[overlay].hidden = overlay !== next;
+    for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
       lockWanted = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
@@ -877,6 +883,48 @@
     show('ending');
     sound(530, 0.6);
   });
+  function drawRescue() {
+    const offline = Coop.room && !coopOnline;
+    ui['rescue-confirm'].disabled = rescuePending || offline;
+    ui['rescue-cancel'].disabled = rescuePending && !offline;
+    ui['rescue-status'].hidden = !offline && !rescuePending;
+    ui['rescue-status'].textContent = offline ? 'Ждём связи с шахтой…' : 'Возвращаемся на поверхность…';
+  }
+
+  ui.rescue.addEventListener('click', () => {
+    ui['reset-confirm'].hidden = true;
+    show('evacuation');
+    drawRescue();
+    ui['rescue-cancel'].focus();
+  });
+  ui['rescue-cancel'].addEventListener('click', () => show('pause'));
+  ui['rescue-confirm'].addEventListener('click', async () => {
+    if (rescuePending || (Coop.room && !coopOnline)) return;
+    if (Coop.room) {
+      rescuePending = true;
+      drawRescue();
+      const result = await roomAction('rescue');
+      // A lost reply is resolved by the authoritative position on reconnect.
+      if (!result && !coopOnline) return;
+      rescuePending = false;
+      if (result?.status !== 'ok') {
+        drawRescue();
+        ui['rescue-status'].hidden = false;
+        ui['rescue-status'].textContent = 'Не удалось вернуться. Попробуй ещё раз.';
+        return;
+      }
+    } else {
+      rules.rescue(state);
+    }
+    Object.assign(player, spawn, {grounded: false});
+    Object.assign(lastClear, player);
+    yaw = spawn.yaw;
+    pitch = spawn.pitch;
+    target = null;
+    begin();
+    notify('Ты на поверхности. Заряди лопату в магазине.');
+  });
+
   ui.reset.addEventListener('click', () => {
     ui['reset-confirm'].hidden = false;
     ui['reset-no'].focus();
@@ -914,6 +962,7 @@
     if (event.code === 'Escape') {
       if (screen === 'play') show('pause');
       else if (screen === 'shop' || screen === 'inventory') show('pause');
+      else if (screen === 'evacuation' && !rescuePending) show('pause');
       return;
     }
     if (screen !== 'play') return;
@@ -924,7 +973,7 @@
     }
     if (event.repeat) return;
     if (code === 'KeyE') openStation();
-    if (code === 'KeyR') notify('Выбирайся по уступам с Space или на ранце с Shift');
+    if (code === 'KeyR') notify('Застрял? Нажми Esc и выбери «Аварийный выход»');
     if (code === 'ShiftLeft' || code === 'ShiftRight') {
       keys.add('Jetpack');
       if (!rules.jetpackStats(state).thrust) notify('Реактивный ранец продаётся в магазине');

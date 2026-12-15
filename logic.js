@@ -13,6 +13,7 @@ const Excavation = (() => {
   const formerCapsules = [{ x: 0, depth: 5, z: 0 }, { x: 2, depth: 14, z: -2 }, { x: -3, depth: 25, z: 2 }];
   const lampPrice = 8;
   const rechargePrice = 8;
+  const spawn = { x: 0.5, y: 0.14, z: 4.7, yaw: 0, pitch: -0.385, vy: 0 };
   const shop = { x: 4.9, z: 2.1, counterX: 3.75, counterZ: 2.1 };
   const gravity = 16;
   const jetpackBurnRate = 1.3;
@@ -213,6 +214,13 @@ const Excavation = (() => {
     return creditSale(state, value);
   }
 
+  function rescue(state) {
+    state.cargo.fill(0);
+    state.treasureCargo.fill(0);
+    state.charge = 0;
+    state.position = {...spawn};
+  }
+
   function recharge(state, allowDebt = false) {
     const limit = capacity(state, 'battery');
     if (state.charge >= limit) return false;
@@ -319,7 +327,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, noise, createGame,
+  return { edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

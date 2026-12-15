@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { createGame, excavate, exchange, buy, recharge, rechargePrice, serialize, restore, upgrades, capsules } =
+const { createGame, rescue, excavate, exchange, buy, recharge, rechargePrice, serialize, restore, upgrades, capsules } =
   require('../logic.js')
 
 const down = { x: 0, y: -1, z: 0 }
@@ -36,4 +36,27 @@ test('restoring progress keeps excavations and all three capsule discoveries', (
   assert.deepEqual(restored.found, [true, true, true])
   assert.equal(restored.terrain.cuts.length, 3)
   assert.equal(restored.charge, upgrades.battery.values[0] - 3)
+})
+
+test('rescue forfeits all cargo and shovel charge and saves a safe surface position', () => {
+  const state = createGame(123)
+  state.cargo[2] = 4
+  state.treasureCargo[1] = 1
+  state.credits = 89
+  state.levels.radius = 2
+  state.record = 17
+  state.position = {x: 1, y: -17, z: 2, yaw: 2, pitch: 0, vy: -4}
+  state.terrain.cut({x: 1, y: -17, z: 2, radius: 1})
+  rescue(state)
+  const saved = restore(serialize(state))
+  assert.ok(saved.cargo.every(count => count === 0))
+  assert.ok(saved.treasureCargo.every(count => count === 0))
+  assert.equal(saved.charge, 0)
+  assert.equal(saved.credits, 89)
+  assert.equal(saved.levels.radius, 2)
+  assert.equal(saved.record, 17)
+  assert.equal(saved.terrain.cuts.length, 1)
+  assert.equal(saved.position.y, 0.14)
+  assert.equal(saved.position.vy, 0)
+  assert.ok(recharge(saved, true))
 })

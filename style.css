@@ -49,7 +49,11 @@ h2 { font-size: clamp(2.15rem, 5vw, 3.2rem); line-height: 1; }
 .intro-controls { color: var(--muted); margin-top: 15px; font-size: .75rem; letter-spacing: .05em; }
 .mobile-instruction { display: none; }
 .compact { width: min(100%, 410px); }
-.compact > button + button { margin-left: 5px; }
+#pause .compact { display: grid; gap: 8px; }
+#pause .room-button, #pause .compact > p { margin: 0; }
+#pause .compact > p { margin-bottom: 10px; }
+#pause .compact > a { text-align: center; }
+#evacuation-title { font-size: clamp(1.6rem, 5vw, 2.45rem); }
 .danger { color: #ffb59e; }
 .shop-panel { width: min(100%, 590px); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

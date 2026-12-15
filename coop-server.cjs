@@ -10,7 +10,7 @@ const rules = require('./logic.js');
 
 const contents = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8' };
-const spawn = { x: 0.5, y: 0.14, z: 4.7, yaw: 0, pitch: -0.385, vy: 0, fuel: 0 };
+const spawn = {...rules.spawn, fuel: 0};
 const roomClockIdleMs = 30_000;
 
 function json(response, status, value) {
@@ -214,6 +214,13 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       state.placedLamps = shared.placedLamps;
       if (!rules.mountLamp(state,target.point,target.direction)) return {status:'lamp'};
       edit(room,{lamp:shared.placedLamps.at(-1)});
+      return {status:'ok'};
+    }
+    if (action.type === 'rescue') {
+      rules.rescue(state);
+      player.pose = state.position;
+      room.rosterDirty = true;
+      persist(room);
       return {status:'ok'};
     }
     const {x,y,z} = player.pose;

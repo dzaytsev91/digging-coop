@@ -182,7 +182,7 @@ const Soil = (() => {
     if (hasFooting) return {x, y, z, grounded: true, blocked: true};
 
     // Move just far enough away from the contact to let the vertical step continue.
-    const slide = Math.max(0.03, -dy);
+    const slide = 0.6 * Math.max(0.03, -dy);
     for (const distance of [slide, slide * 2]) {
       for (let i = 1; i < bodySamples.length; i++) {
         const [dx, dz] = bodySamples[i];

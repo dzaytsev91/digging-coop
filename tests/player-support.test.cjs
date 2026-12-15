@@ -13,7 +13,7 @@ test('a steep shaft wall slides the player into the shaft without grounding them
   const contact = verticalContact(terrain, collides, player, -0.04)
   assert.equal(contact.grounded, false)
   assert.equal(contact.blocked, false)
-  assert.ok(contact.x > player.x)
+  assert.ok(Math.abs(contact.x - player.x - 0.024) < 1e-9)
   assert.equal(contact.y, player.y - 0.04)
   assert.equal(collides(contact.x, contact.y, contact.z), false)
 })

@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.14">
+  <meta name="game-release" content="7.15">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.8">
+  <link rel="stylesheet" href="style.css?v=7.15">
   <script defer src="vendor/three.min.js?v=6"></script>
-  <script defer src="terrain.js?v=7.14"></script>
-  <script defer src="logic.js?v=7.11"></script>
+  <script defer src="terrain.js?v=7.15"></script>
+  <script defer src="logic.js?v=7.15"></script>
   <script defer src="terrain-mesh.js?v=7.11"></script>
   <script defer src="daylight.js?v=7.13"></script>
   <script defer src="field-samples.js?v=6.3"></script>
   <script defer src="effects.js?v=7.3"></script>
   <script defer src="world.js?v=7.13"></script>
   <script defer src="coop.js?v=7.13"></script>
-  <script defer src="game.js?v=7.14"></script>
+  <script defer src="game.js?v=7.15"></script>
 </head>
 <body>
   <main id="game">
@@ -105,6 +105,7 @@
         <h2 id="pause-title">Пауза</h2>
         <p>Прогресс раскопок сохраняется в этом браузере.</p>
         <button id="resume" class="primary">Продолжить</button>
+        <button id="rescue" class="secondary danger">Аварийный выход</button>
         <button id="pause-invite" class="secondary room-button" hidden>Скопировать приглашение</button>
         <a id="exit-room" class="secondary room-button" href="./" hidden>К списку шахт</a>
         <p id="pause-link" class="coop-status" role="status" hidden></p>
@@ -114,6 +115,18 @@
           <button id="reset-yes" class="secondary danger">Удалить прогресс</button>
           <button id="reset-no" class="secondary">Отмена</button>
         </div>
+      </div>
+    </section>
+
+    <section id="evacuation" class="overlay centered" role="dialog" aria-modal="true" aria-labelledby="evacuation-title" aria-describedby="evacuation-cost" hidden>
+      <div class="panel compact">
+        <h2 id="evacuation-title">На поверхность?</h2>
+        <p id="evacuation-cost">Ты потеряешь все минералы и сокровища из рюкзака, а также весь заряд лопаты. Деньги и улучшения сохранятся.</p>
+        <div class="intro-actions">
+          <button id="rescue-cancel" class="primary">Отмена</button>
+          <button id="rescue-confirm" class="secondary danger">Выбраться с потерями</button>
+        </div>
+        <p id="rescue-status" role="status" hidden></p>
       </div>
     </section>
 
