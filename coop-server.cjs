@@ -62,7 +62,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       updatedAt:saved.updatedAt ?? Date.now(),dayStartedAt:null,emptySince:null};
     for (const [token,entry] of saved.members ?? []) {
       room.players.set(token,{id:entry.id,name:entry.name,state:rules.restore(entry.state,shared.terrain),
-        pose:entry.pose,lastDig:entry.lastDig ?? 0,digReceipts:new Map(entry.digReceipts ?? [])});
+        pose:entry.pose,pendingBlast:entry.pendingBlast,lastDig:entry.lastDig ?? 0,digReceipts:new Map(entry.digReceipts ?? [])});
     }
     return room;
   }
@@ -93,7 +93,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
   }
   const playerState = player => {
     const {terrain,placedLamps,found,won,...progress} = player.state;
-    return {...progress,id:player.id,name:player.name};
+    return {...progress,id:player.id,name:player.name,blast:player.pendingBlast};
   };
 
   function flush() {
@@ -107,7 +107,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
           shared:rules.serialize(room.shared),chat:room.chat,revision:room.revision,updatedAt:room.updatedAt,
           members:[...room.players].map(([token,player]) => [token, {
             id:player.id,name:player.name,pose:player.pose,state:{version:7,...playerState(player)},
-            lastDig:player.lastDig,digReceipts:[...player.digReceipts],
+            pendingBlast:player.pendingBlast,lastDig:player.lastDig,digReceipts:[...player.digReceipts],
           }]),
         }));
       }
@@ -175,6 +175,12 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
   function updatePose(room, player, bodyValue) {
     const pose = poseOf(bodyValue);
     if (!pose) return false;
+    // Do not let a late underground pose undo the respawn while the result is in flight.
+    if (player.pendingBlast) {
+      if (bodyValue.blastAck !== player.pendingBlast.hazardId) return false;
+      player.pendingBlast = undefined;
+      persist(room);
+    }
     const previous = player.pose;
     const moved = ['x','y','z','yaw','pitch','vy'].some(key => Math.abs(previous[key]-pose[key]) > 0.0001);
     player.pose = pose;
@@ -202,11 +208,17 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       player.lastDig = digTime;
       state.found = shared.found;
       state.placedLamps = shared.placedLamps;
-      const result = rules.excavate(state,target);
+      const result = rules.excavate(state,target,{predicting:!player.supportsHazards});
+      if (result.status === 'blast') {
+        player.pose = state.position;
+        room.rosterDirty = true;
+        const {hazardId,index,bill,paid} = result;
+        player.pendingBlast = {hazardId,index,bill,paid};
+      }
       if (result.area) {
-        edit(room,{cut:shared.terrain.cuts.at(-1),collected:target.deposit?.id,
+        edit(room,{cut:shared.terrain.cuts.at(-1),collected:target.deposit?.id,hazardId:result.hazardId,
           lamps:result.lampsChanged ? shared.placedLamps : undefined});
-      } else if (['capsule','treasure'].includes(result.status)) {
+      } else if (['capsule','treasure','blast'].includes(result.status)) {
         edit(room,{collected:target.deposit.id,found:shared.found});
       }
       return {...result,point:target.point};
@@ -282,6 +294,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
     for (const action of valid) {
       const gap = action.age - youngest;
       const result = gap <= 5500 || action.type === 'land' ? applyAction(room,player,action,anchor-gap) : null;
+      if (result?.status === 'blast') break;
       if (!['dug','ore','capsule','treasure','landed'].includes(result?.status)) rejected++;
     }
     return rejected;
@@ -406,6 +419,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
         room.emptySince = null;
         player.socket?.close(4000,'Session continued in another tab');
         player.socket = socket;
+        player.supportsHazards = message.hazards === true;
         room.rosterDirty = true;
         clearTimeout(deadline);
         return send(socket,{type:'joined',token,player:playerState(player),snapshot:snapshot(room)});

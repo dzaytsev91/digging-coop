@@ -344,6 +344,24 @@ const Soil = (() => {
       deposits.set(idAt(x, depth, z), point);
     });
 
+    // Only use empty cells, keeping all existing ore, cache and capsule IDs intact.
+    const hazards = [];
+    const startKind = Math.floor(noise(13, 27, 38, seed) * 5);
+    [12,31,54,76,102].forEach((depth, index) => {
+      const start = Math.floor(noise(index, depth, 95, seed) * 121);
+      for (let offset = 0; offset < 121; offset++) {
+        const cell = (start + offset) % 121;
+        const x = cell % 11 - 5, z = Math.floor(cell / 11) - 5;
+        const id = idAt(x, depth, z);
+        if (deposits.has(id)) continue;
+        const item = {id, hazard:(startKind + index) % 5, radius:.26, x:x+.5, y:-depth-.5, z:z+.5};
+        hazards.push(item);
+        detectorTargets.push(item);
+        deposits.set(id,item);
+        break;
+      }
+    });
+
     function depositAt(x, depth, z) {
       if (x < -edge || x >= edge || z < -edge || z >= edge || depth < 0 || depth >= layers) return undefined;
       const deposit = deposits.get(idAt(x, depth, z));
@@ -483,7 +501,7 @@ const Soil = (() => {
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
 
-    return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
+    return { cuts, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
   return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };

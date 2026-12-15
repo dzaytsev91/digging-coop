@@ -157,6 +157,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     return cache;
   }
 
+  const scrap = new T.DodecahedronGeometry(.92);
   function showMinerals(terrain, area) {
     const candidates = terrain.nearby(area);
     for (const deposit of candidates) {
@@ -164,12 +165,13 @@ function makeTerrainMeshes(scene, applySkyExposure) {
       const index = deposit.mineral;
       const capsule = deposit.capsule !== undefined;
       const treasure = deposit.treasure !== undefined;
-      const mesh = treasure ? treasureMesh(deposit.treasure) :
+      const hazard = deposit.hazard !== undefined;
+      const mesh = hazard ? new T.Mesh(scrap,steel) : treasure ? treasureMesh(deposit.treasure) :
         new T.Mesh(capsule ? capsuleGeometry : oreGeometries[index], capsule ? capsuleMaterial : oreMaterial);
       mesh.position.set(deposit.x, deposit.y, deposit.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const silhouette = capsule || treasure ? [1,1,1] : index >= 7 ? [0.86, 1.13, 0.90] : [1, 0.92, 0.93];
+      const silhouette = capsule || treasure || hazard ? [1,1,1] : index >= 7 ? [0.86, 1.13, 0.90] : [1, 0.92, 0.93];
       mesh.scale.set(...silhouette).multiplyScalar(deposit.radius);
       mesh.rotation.set(Soil.noise(deposit.id, 0, 0, 42) * 3, deposit.id * 0.81 % 6.28, capsule ? 0.65 : -0.28);
       mesh.traverse(part => {

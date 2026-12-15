@@ -75,7 +75,7 @@ const Coop = (() => {
         send(socket,{type:'ping',id:ping.id});
       }
 
-      socket.addEventListener('open',() => send(socket,{type:'join',room,token,nickname,resumeClock:hasJoined}));
+      socket.addEventListener('open',() => send(socket,{type:'join',room,token,nickname,hazards:true,resumeClock:hasJoined}));
       socket.addEventListener('message', event => {
         if (active !== socket) return;
         const message = JSON.parse(event.data);

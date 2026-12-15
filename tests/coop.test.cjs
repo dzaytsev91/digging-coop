@@ -366,3 +366,50 @@ test('chat messages use the joined nickname and stay inside their room', async (
     await server.shutdown()
   }
 })
+
+test('a shared hazard disappears for both players and replay bills the digger only once', async () => {
+  const game = require('../logic.js')
+  const shared = game.createGame(42)
+  const item = shared.terrain.hazards[0]
+  shared.terrain.cut({x:item.x,y:item.y+.48,z:item.z,radius:.4})
+  const directory = await mkdtemp(join(tmpdir(),'depth-hazard-'))
+  const dataFile = join(directory,'rooms.json')
+  const id = 'a'.repeat(20)
+  await writeFile(dataFile,JSON.stringify([[id,{shared:game.serialize(shared)}]]))
+  const server = createCoopServer({dataFile})
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const base = 'http://127.0.0.1:' + server.address().port
+  const clients = [1,2].map(() => connect(base.replace('http:', 'ws:') + '/ws',base))
+  try {
+    await Promise.all(clients.map(c => c.open))
+    for (const c of clients) {
+      c.send({type:'join',room:id,hazards:true})
+      await c.next('joined')
+    }
+    const [miner,peer] = clients
+    const pose = {x:item.x,y:item.y+.48-1.54,z:item.z,yaw:0,pitch:-1.569}
+    const action = {type:'dig',digId:'d'.repeat(32),age:100,pose,depositId:item.id}
+    miner.send({type:'action',id:1,action})
+    const first = await miner.next('result')
+    assert.equal(first.result.status,'blast')
+    assert.equal(first.player.debt,first.result.bill)
+    assert.equal((await peer.next('change')).change.collected,item.id)
+    miner.send({type:'pose',pose})
+    miner.send({type:'syncDigs',actions:[action]})
+    const replay = await miner.next('synced')
+    assert.equal(replay.player.debt,first.result.bill)
+    assert.deepEqual(replay.player.position,game.spawn)
+    assert.equal(replay.player.blast.hazardId,item.id)
+    miner.send({type:'pose',pose:{...game.spawn,blastAck:item.id}})
+    miner.send({type:'syncDigs',actions:[]})
+    assert.equal((await miner.next('synced')).player.blast,undefined)
+    peer.send({type:'syncDigs',actions:[]})
+    const other = await peer.next('synced')
+    assert.equal(other.player.debt,0)
+    assert.ok(other.snapshot.collected.includes(item.id))
+  } finally {
+    clients.forEach(c => c.socket.terminate())
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})

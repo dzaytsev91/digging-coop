@@ -103,7 +103,22 @@ const Excavation = (() => {
     return 0.16 + 0.94 * range ** 1.08 + 0.9 * offTarget;
   }
 
-  function excavate(state, target) {
+  function blast(state, item) {
+    state.terrain.collect(item.id);
+    state.cargo.fill(0);
+    state.treasureCargo.fill(0);
+    state.lamps = 0;
+    state.health = 100;
+    state.fallDistance = 0;
+    state.position = {...spawn};
+    const bill = 100 + Math.floor(Math.random() * 4901);
+    const paid = Math.min(state.credits,bill);
+    state.credits -= paid;
+    state.debt += bill - paid;
+    return {status:'blast', hazardId:item.id, index:item.hazard, bill, paid};
+  }
+
+  function excavate(state, target, {predicting = false} = {}) {
     const terrain = state.terrain;
     const { deposit, point, direction } = target;
     if (deposit && (terrain.collected.has(deposit.id) || !terrain.isExposed(deposit))) return { status: 'empty' };
@@ -115,6 +130,9 @@ const Excavation = (() => {
     if (deposit?.mineral !== undefined && !slots) return { status: 'full' };
     state.charge--;
     if (deposit) {
+      if (deposit.hazard !== undefined) {
+        return predicting ? {status:'queued'} : blast(state, deposit);
+      }
       terrain.collect(deposit.id);
       if (deposit.capsule !== undefined) {
         const index = deposit.capsule;
@@ -149,8 +167,16 @@ const Excavation = (() => {
     }
     // Reserve the aimed mineral first. Only the live strike awards loose ore, never a replay.
     if (deposit) takeOre(deposit);
+    // Only a live strike that uncovers the centre can trigger a buried item.
+    // Rebuilding saved cuts and predicting offline digs never charge a player.
+    const buried = !predicting && terrain.hazards.find(item => !terrain.collected.has(item.id) &&
+      Math.hypot(item.x-edit.x,item.y-edit.y,item.z-edit.z) <= radius+.24 &&
+      terrain.density(item.x,item.y,item.z) > 0);
     const area = terrain.excavate(edit, takeOre);
     const lampsChanged = removeUnsupportedLamps(state);
+    if (buried && terrain.density(buried.x,buried.y,buried.z) <= 0) {
+      return {...blast(state,buried),area,lampsChanged};
+    }
     return { status: deposit ? 'ore' : 'dug', index: deposit?.mineral, area, lampsChanged, picked, overflow };
   }
 

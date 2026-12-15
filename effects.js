@@ -122,7 +122,22 @@ function makeFieldEffects(context) {
     tone.stop(now + (capsule ? 0.148 : 0.11));
   }
 
+  function blast() {
+    const buffer = context.createBuffer(1, Math.round(rate * .92), rate);
+    const wave = buffer.getChannelData(0);
+    let rumble = 0;
+    for (let i=0; i<wave.length; i++) {
+      const t = i / rate;
+      const noise = Math.random() * 2 - 1;
+      rumble += (noise-rumble) * .095;
+      wave[i] = Math.tanh(3*rumble + noise*Math.exp(-32*t) + .65*Math.sin(340*t + 14*(1-Math.exp(-23*t)))) *
+        (1-Math.exp(-500*t)) * Math.exp(-5*t);
+    }
+    play(buffer,.52);
+  }
+
   return {
+    blast,
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
     purchase,

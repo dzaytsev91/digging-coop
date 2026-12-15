@@ -59,6 +59,7 @@
   let reconnectAnchor;
   let revision = -1;
   let digPending = false;
+  let blastAck;
   const pendingShopButtons = new Set();
 
   if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = 'Продолжить раскопки';
@@ -86,7 +87,7 @@
   }
 
   function positionForRoom() {
-    return {x:player.x, y:player.y, z:player.z, vy:player.vy, yaw, pitch, fallDistance:state.fallDistance, fuel:state.fuel};
+    return {blastAck, x:player.x, y:player.y, z:player.z, vy:player.vy, yaw, pitch, fallDistance:state.fallDistance, fuel:state.fuel};
   }
 
   function accountFromRoom(account) {
@@ -184,6 +185,7 @@
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
     accountFromRoom(account);
+    if (account.blast) showBlast(account.blast);
     if (screen === 'shop') drawShop();
     if (rescuePending) {
       rescuePending = false;
@@ -199,6 +201,10 @@
     if (change.collected !== undefined) {
       state.terrain.collect(change.collected);
       world.collectDeposit({id:change.collected});
+    }
+    if (change.hazardId !== undefined) {
+      state.terrain.collect(change.hazardId);
+      world.collectDeposit({id:change.hazardId});
     }
     if (change.found) state.found = change.found;
     if (change.lamp) {
@@ -428,7 +434,7 @@
     const value = rules.cargoValue(state);
     ui['shop-credits'].textContent = state.credits;
     ui['shop-debt'].hidden = !state.debt;
-    ui['shop-debt'].textContent = 'Долг за зарядку · ' + state.debt + ' ₽';
+    ui['shop-debt'].textContent = 'Долг · ' + state.debt + ' ₽';
     ui.sell.textContent = value ? 'Продать за ' + value + ' ₽' : 'Продать образцы';
     ui.sell.disabled = !value;
     ui.samples.replaceChildren(...cargoItems().map(({ore, amount}) => {
@@ -717,10 +723,41 @@
     if (!target) return '';
     if (target.deposit) {
       const { mineral, capsule, treasure } = target.deposit;
+      if (target.deposit.hazard !== undefined) return 'Ржавый металл';
       if (treasure !== undefined) return rules.treasures[treasure].name;
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
+  }
+
+  const incidents = [
+    ['старый снаряд', 'Взрывом вам оторвало руку. Врачи её пришили.'],
+    ['ржавую мину', 'Взрывом вас подбросило до самой станции. Врачи собрали вас по частям.'],
+    ['аварийный энергоблок', 'Вас оглушило взрывом. Медики вернули вам слух.'],
+    ['нестабильное ядро', 'Взрывом вам выбило зубы. Врачи поставили новые.'],
+    ['забытый заряд', 'Вы сломали обе ноги. Врачи снова поставили вас на ноги.'],
+  ];
+  function showBlast(result) {
+    if (blastAck === result.hazardId) return;
+    blastAck = result.hazardId;
+    resetAtSurface();
+    orient();
+    const [item, injury] = incidents[result.index];
+    const due = result.bill - result.paid;
+    ui['blast-title'].textContent = 'Вы откопали ' + item;
+    ui['blast-story'].textContent = injury + ' Вы снова на поверхности. Рюкзак потерян.';
+    ui['blast-bill'].textContent = 'Лечение · ' + result.bill.toLocaleString('ru') + ' ₽';
+    ui['blast-payment'].textContent = due ? 'Списано ' + result.paid + ' ₽. Ещё ' + due +
+      ' ₽ удержат из следующих продаж.' : 'Счёт оплачен. Здоровье восстановлено.';
+    const card = ui['blast-report'];
+    card.hidden = false;
+    for (const effect of card.getAnimations()) effect.cancel();
+    const fade = card.animate([{opacity:1},{opacity:0}],{delay:10500,duration:600});
+    fade.onfinish = () => { card.hidden = true; };
+    ui.view.animate([{filter:'sepia(1) brightness(1.7)'},{filter:'none'}],{duration:480});
+    if (!muted && audio?.state === 'running') fieldEffects?.blast();
+    drawHud();
+    save();
   }
 
   async function dig(target) {
@@ -737,8 +774,8 @@
       digPending = false;
       if (!result) return;
     } else {
-      result = rules.excavate(state, target);
-      if (predicting && ['dug','ore','treasure','capsule'].includes(result.status)) {
+      result = rules.excavate(state, target, {predicting});
+      if (predicting && ['dug','ore','treasure','capsule','queued'].includes(result.status)) {
         Coop.queueDig({type:'dig',depositId:target.deposit?.id,pose:positionForRoom()});
         hasPredictedDigs = true;
       }
@@ -749,11 +786,16 @@
       notify(messages[result.status]);
       return;
     }
-    if (!['dug','ore','treasure','capsule'].includes(result.status)) return;
+    if (!['dug','ore','treasure','capsule','blast'].includes(result.status)) return;
     if (!Coop.room || predicting) {
       if (result.area) world.updateGround(state.terrain, result.area);
       if (target.deposit) world.collectDeposit(target.deposit);
       if (result.lampsChanged) world.setLamps(state.placedLamps);
+    }
+    if (result.status === 'blast') {
+      world.collectDeposit({id:result.hazardId});
+      showBlast(result);
+      return;
     }
     const position = result.point ? new THREE.Vector3().copy(result.point) : target.point;
     world.burst(position);
@@ -988,6 +1030,8 @@
     ui.reset.focus();
   });
   ui['reset-yes'].addEventListener('click', () => {
+    blastAck = undefined;
+    ui['blast-report'].hidden = true;
     state = rules.createGame(state.seed);
     dayStartedAt = null;
     world.updateGround(state.terrain);

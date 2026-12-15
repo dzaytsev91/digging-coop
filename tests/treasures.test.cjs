@@ -122,7 +122,7 @@ test('ten seeds have 5 percent more detectable artifacts, without changing capsu
     const state = game.createGame(seed)
     const {treasures, detectorTargets} = state.terrain
     assert.ok([23,24].includes(treasures.length))
-    assert.equal(detectorTargets.length,treasures.length + 3)
+    assert.equal(detectorTargets.length,treasures.length + 3 + state.terrain.hazards.length)
     total += treasures.length
     for (const item of treasures.slice(22)) {
       const signal = game.detectTreasure(state,item,{x:0,y:-1,z:0})
@@ -131,4 +131,45 @@ test('ten seeds have 5 percent more detectable artifacts, without changing capsu
     }
   }
   assert.equal(total,231)
+})
+
+test('extra detector hazards trigger once on excavation, clear loot and bill only the miner', () => {
+  const state = game.createGame(5)
+  const {terrain} = state
+  assert.equal(terrain.hazards.length,5)
+  assert.deepEqual(terrain.hazards,game.createGame(5).terrain.hazards)
+  const item = terrain.hazards[0]
+  assert.equal(game.detectTreasure(state,item,{x:0,y:-1,z:0}).distance,0)
+  assert.equal(game.excavate(state,{deposit:item}).status,'empty')
+  state.cargo[1] = 3
+  state.treasureCargo[0] = 2
+  state.health = 12
+  state.credits = 40
+  state.debt = 8
+  const result = game.excavate(state,{point:item,direction:{x:0,y:-1,z:0}})
+  assert.equal(result.status,'blast')
+  assert.ok(Number.isInteger(result.bill) && result.bill >= 100 && result.bill <= 5000)
+  assert.equal(state.debt,result.bill-40+8)
+  assert.equal(state.credits,0)
+  assert.equal(state.health,100)
+  assert.deepEqual(state.position,game.spawn)
+  assert.equal(game.cargoCount(state)+game.treasureValue(state),0)
+  assert.equal(state.charge,47)
+  const restored = game.restore(game.serialize(state))
+  assert.ok(restored.terrain.collected.has(item.id))
+  assert.equal(restored.debt,state.debt)
+  assert.equal(game.excavate(restored,{deposit:item}).status,'empty')
+})
+
+test('directly digging a partly exposed hazard triggers it even with a full bag', () => {
+  const state = game.createGame(7)
+  const item = state.terrain.hazards[1]
+  state.terrain.cut({x:item.x,y:item.y+.48,z:item.z,radius:.4})
+  state.cargo[0] = game.capacity(state,'bag')
+  state.credits = 5100
+  const result = game.excavate(state,{deposit:item})
+  assert.equal(result.status,'blast')
+  assert.equal(state.credits,5100-result.bill)
+  assert.equal(state.debt,0)
+  assert.equal(game.cargoCount(state),0)
 })
