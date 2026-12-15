@@ -41,6 +41,30 @@ function makeWorld(container, seed) {
   const moonlightSky = new T.Color(0x8ca9d8);
   const daylightGround = new T.Color(0x7d625e);
   const moonlightGround = new T.Color(0x394659);
+  // Paint the lunar surface once. The sky shader keeps the lettering level with the horizon.
+  const lunarCanvas = document.createElement('canvas');
+  lunarCanvas.width = lunarCanvas.height = 512;
+  const lunar = lunarCanvas.getContext('2d');
+  const gradient = lunar.createRadialGradient(186,154,30,256,256,260);
+  gradient.addColorStop(0,'#ffffff');
+  gradient.addColorStop(.8,'#d7e5fa');
+  gradient.addColorStop(1,'#94aecf');
+  lunar.fillStyle = gradient;
+  lunar.fillRect(0,0,512,512);
+  for (const [x,y,r] of [[121,129,53],[166,82,21],[358,137,37],[408,100,14],
+    [295,408,61],[219,443,19],[109,360,25],[418,338,32],[77,179,13]]) {
+    lunar.beginPath();
+    lunar.arc(x,y,r,0,2*Math.PI);
+    lunar.fillStyle = 'rgba(58,85,130,.14)';
+    lunar.fill();
+  }
+  lunar.font = '900 126px Arial, sans-serif';
+  lunar.textAlign = 'center';
+  lunar.textBaseline = 'middle';
+  lunar.fillStyle = '#12203a';
+  lunar.fillText('ты гей',256,262,434);
+  const moonMap = new T.CanvasTexture(lunarCanvas);
+  moonMap.colorSpace = T.SRGBColorSpace;
   const sky = new T.Mesh(
     new T.SphereGeometry(130, 32, 16),
     new T.ShaderMaterial({
@@ -49,6 +73,7 @@ function makeWorld(container, seed) {
       uniforms: {
         sun: { value: skyDirection },
         moon: { value: moonDirection },
+        moonMap: { value: moonMap },
         direct: { value: daylight.direct },
         ambient: { value: daylight.ambient },
         moonlight: { value: daylight.moon },
@@ -63,6 +88,7 @@ function makeWorld(container, seed) {
         varying vec3 direction;
         uniform vec3 sun;
         uniform vec3 moon;
+        uniform sampler2D moonMap;
         uniform float direct;
         uniform float ambient;
         uniform float moonlight;
@@ -75,9 +101,15 @@ function makeWorld(container, seed) {
           float clouds = sin(ray.x*35. + sin(ray.z*18.)*2.) * sin(ray.z*27.+ray.y*36.);
           base += smoothstep(.49,.92,clouds) * smoothstep(.14,.28,ray.y) *
             (1.-smoothstep(.3,.55,ray.y)) * vec3(.10,.066,.044);
-          vec3 night = vec3(.0018,.004,.012) + moonlight * (
-            pow(moonDot, 28.) * vec3(.014,.025,.048) +
-            smoothstep(.99965,.99979,moonDot) * vec3(.60,.71,.88));
+          vec3 night = vec3(.0018,.004,.012) + moonlight * pow(moonDot, 28.) * vec3(.027,.047,.09);
+          if (moonlight > 0. && moonDot > .987) {
+            vec3 right = normalize(cross(moon, vec3(0.,1.,0.)));
+            vec3 up = cross(right, moon);
+            vec2 disc = vec2(dot(ray,right), dot(ray,up)) / .15;
+            float edge = 1. - smoothstep(.985,1.,length(disc));
+            vec3 surface = texture2D(moonMap, .5 + .5 * disc).rgb;
+            night = mix(night, surface * vec3(.85,.94,1.1), edge * moonlight);
+          }
           base = mix(night, base, ambient);
           base += direct * (pow(sunDot, 100.) * vec3(.34,.20,.085) +
             pow(sunDot, 900.) * vec3(.38,.24,.085) +
