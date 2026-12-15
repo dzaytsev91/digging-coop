@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.29">
+  <meta name="game-release" content="7.30">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.27">
+  <link rel="stylesheet" href="style.css?v=7.30">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="terrain.js?v=7.23"></script>
   <script defer src="logic.js?v=7.23"></script>
@@ -16,8 +16,8 @@
   <script defer src="field-samples.js?v=7.28"></script>
   <script defer src="effects.js?v=7.29"></script>
   <script defer src="world.js?v=7.27"></script>
-  <script defer src="coop.js?v=7.19"></script>
-  <script defer src="game.js?v=7.28"></script>
+  <script defer src="coop.js?v=7.30"></script>
+  <script defer src="game.js?v=7.30"></script>
 </head>
 <body>
   <main id="game">
@@ -45,6 +45,7 @@
         </div>
       </aside>
 
+      <div id="chat-preview" aria-live="polite" hidden></div>
       <div class="aim" aria-hidden="true"><div class="crosshair"></div><div id="target"></div><div id="cut"><i></i></div></div>
       <div id="notice" role="status"></div>
       <div id="prompt"></div>
@@ -60,6 +61,7 @@
         <div class="meter" id="fuel-meter" hidden><label for="fuel">Ранец</label><div class="meter-track"><meter id="fuel" min="0"></meter></div><b id="fuel-count"></b></div>
         <div class="supplies">
           <button class="quiet" id="open-bag"><span>Рюкзак</span> <b id="cargo-count"></b><kbd>Tab</kbd></button>
+          <button class="quiet" id="open-chat" hidden>Чат <b id="chat-count" hidden></b><kbd>Enter</kbd></button>
           <small>Лампы <b id="lamps-count">0</b></small>
         </div>
       </div>
@@ -158,6 +160,18 @@
       </div>
     </section>
 
+    <section id="chat" aria-labelledby="chat-title" hidden>
+      <header class="panel-head">
+        <strong id="chat-title">Чат шахты</strong>
+        <button id="close-chat" type="button" class="quiet" aria-label="Закрыть чат">✕</button>
+      </header>
+      <div id="chat-log" role="log" aria-label="Сообщения шахты"></div>
+      <div id="chat-status" role="status" hidden></div>
+      <form id="chat-form" autocomplete="off">
+        <input id="chat-input" maxlength="240" aria-label="Сообщение" placeholder="Написать в чат…" enterkeyhint="send">
+        <button id="chat-send" class="primary" type="submit">Отправить</button>
+      </form>
+    </section>
     <section id="inventory" class="overlay bag-overlay" role="dialog" aria-modal="true" aria-labelledby="inventory-title" hidden>
       <div class="panel compact">
         <div class="panel-head"><h2 id="inventory-title">Рюкзак</h2><button id="close-bag" class="quiet" aria-label="Закрыть рюкзак">✕</button></div>

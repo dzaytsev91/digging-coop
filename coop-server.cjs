@@ -410,6 +410,16 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
         return send(socket,{type:'joined',token,player:playerState(player),snapshot:snapshot(room)});
       }
       if (!player || player.socket !== socket) return error('Войди в комнату');
+      if (message.type === 'chat') {
+        const reject = error => send(socket,{type:'chatError',error});
+        if (typeof message.text !== 'string' || message.text.length > 240) return reject('До 240 символов в сообщении');
+        const text = message.text.normalize().replace(/\s+/gu,' ').replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu,'').trim();
+        if (!text) return reject('Введите сообщение');
+        player.chatTimes = (player.chatTimes ?? []).filter(time => now - time < 3000);
+        if (player.chatTimes.length >= 5) return reject('Слишком часто. Повторите через пару секунд');
+        player.chatTimes.push(now);
+        return broadcast(room,{type:'chat',from:player.id,name:player.name,text});
+      }
       if (message.type === 'pose') return updatePose(room,player,message.pose);
       if (message.type === 'syncDigs' && Array.isArray(message.actions)) {
         const rejected = syncDigs(room,player,message.actions);

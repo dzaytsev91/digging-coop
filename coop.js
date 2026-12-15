@@ -20,7 +20,7 @@ const Coop = (() => {
   let counter = 0;
   let lastPoseAt = -Infinity;
 
-  function connect(nickname, onSnapshot, onChange, onPlayers, onConnection, onPing) {
+  function connect(nickname, onSnapshot, onChange, onPlayers, onConnection, onPing, onChat) {
     if (!socketUrl) {
       onConnection(false, 'Для кооператива нужен адрес WebSocket-сервера');
       return;
@@ -94,6 +94,8 @@ const Coop = (() => {
             rejectedDigs += message.rejected;
             finishJoin(message);
             break;
+          case 'chat':
+          case 'chatError': onChat?.(message); break;
           case 'change': if (online) onChange(message.change); break;
           case 'players': if (online) onPlayers(message.players); break;
           case 'result': {
@@ -228,6 +230,12 @@ const Coop = (() => {
     });
   }
 
+  function chat(text) {
+    if (!online || !ready(active)) return false;
+    send(active,{type:'chat',text});
+    return true;
+  }
+
   function pose(position) {
     const now = performance.now();
     const elapsed = now-lastPoseAt;
@@ -240,5 +248,5 @@ const Coop = (() => {
     send(active,{type:'pose',pose:position});
   }
 
-  return { room, enabled, connect, create, history, action, queueDig, pose };
+  return { room, enabled, connect, create, history, action, queueDig, pose, chat };
 })();

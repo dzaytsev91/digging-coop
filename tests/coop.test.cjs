@@ -323,3 +323,38 @@ test('a direct ore strike syncs its soil cut and awards only the miner, once', a
     await server.shutdown()
   }
 })
+
+test('chat messages use the joined nickname and stay inside their room', async () => {
+  const server = createCoopServer()
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
+  const origin = 'http://127.0.0.1:'+server.address().port
+  const clients = [1,2,3].map(() => connect(origin.replace('http:','ws:')+'/ws',origin))
+  try {
+    await Promise.all(clients.map(c => c.open))
+    const [one,two,other] = clients
+    for (const c of [one,other]) c.send({type:'create'})
+    const {id} = await one.next('created')
+    const separate = (await other.next('created')).id
+    for (const c of clients) c.send({type:'join',room:c===other ? separate : id,nickname:c===one ? 'Лена' : 'Игорь'})
+    const [author] = await Promise.all(clients.map(c => c.next('joined')))
+    for (const text of ['   ','a'.repeat(241),42]) {
+      one.send({type:'chat',text})
+      await one.next('chatError')
+    }
+    one.send({type:'chat',room:separate,name:'Игорь',text:'  Нашла\nзолото!  '})
+    const sent = await one.next('chat')
+    assert.equal(sent.name,'Лена')
+    assert.equal(sent.from,author.player.id)
+    assert.equal(sent.text,'Нашла золото!')
+    assert.deepEqual(await two.next('chat'),sent)
+    other.send({type:'chat',text:'Другая шахта'})
+    assert.equal((await other.next('chat')).text,'Другая шахта')
+    two.send({type:'chat',text:'<b>Иду!</b>'})
+    assert.equal((await one.next('chat')).text,'<b>Иду!</b>')
+    for (let i=0;i<5;i++) one.send({type:'chat',text:'спам'})
+    assert.ok((await one.next('chatError')).error)
+  } finally {
+    clients.forEach(c => c.socket.terminate())
+    await server.shutdown()
+  }
+})

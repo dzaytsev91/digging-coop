@@ -212,6 +212,9 @@
   function roomConnection(online, reason) {
     const wasOnline = coopOnline;
     coopOnline = online;
+    ui['chat-send'].disabled = !online;
+    ui['chat-status'].hidden = online;
+    if (!online) ui['chat-status'].textContent = reason || 'Нет связи. Черновик сохранён.';
     if (screen === 'evacuation') drawRescue();
     if (!online && wasOnline && !reason) {
       reconnectAnchor = {...player};
@@ -265,7 +268,7 @@
     ui.nickname.disabled = true;
     ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
     initAudio();
-    Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing);
+    Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing,receiveChat);
   }
 
   async function roomAction(type, extra = {}) {
@@ -339,7 +342,7 @@
     swing = null;
     mouseDrag = null;
     ui.hud.hidden = next !== 'play';
-    for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending']) ui[overlay].hidden = overlay !== next;
+    for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
       lockWanted = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
@@ -990,8 +993,82 @@
     ui.play.focus();
   });
 
+  let unread = 0;
+  let previewTimer;
+  const chatInput = ui['chat-input'];
+  const chatLog = ui['chat-log'];
+  const preview = ui['chat-preview'];
+
+  function receiveChat(message) {
+    if (message.type === 'chatError') {
+      ui['chat-status'].textContent = message.error;
+      ui['chat-status'].hidden = false;
+      return;
+    }
+    const mine = message.from === coopPlayer;
+    const atBottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 32;
+    const row = document.createElement('div');
+    const name = document.createElement('b');
+    name.textContent = message.name;
+    if (mine) name.className = 'chat-self';
+    row.append(name,document.createTextNode('  ' + message.text));
+    chatLog.append(row);
+    if (chatLog.childElementCount > 50) chatLog.firstElementChild.remove();
+    if (mine || atBottom) chatLog.scrollTop = chatLog.scrollHeight;
+    if (mine || screen === 'chat') return;
+    ui['chat-count'].textContent = ++unread > 99 ? '99+' : String(unread);
+    ui['chat-count'].hidden = false;
+    preview.replaceChildren(row.cloneNode(true));
+    preview.hidden = false;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => { preview.hidden = true; }, 6500);
+  }
+
+  function openChat() {
+    if (!Coop.room || screen !== 'play') return;
+    show('chat');
+    unread = 0;
+    ui['chat-count'].hidden = preview.hidden = true;
+    chatLog.scrollTop = chatLog.scrollHeight;
+    chatInput.focus({preventScroll:true});
+  }
+
+  function closeChat() {
+    chatInput.blur();
+    if (canDig()) begin();
+    else show('pause');
+  }
+
+  ui['open-chat'].addEventListener('click',openChat);
+  ui['close-chat'].addEventListener('click',closeChat);
+  ui['chat-form'].addEventListener('submit', event => {
+    event.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text || screen !== 'chat') return;
+    if (Coop.chat(text)) {
+      chatInput.value = '';
+      ui['chat-status'].hidden = true;
+    } else {
+      ui['chat-status'].textContent = 'Нет связи. Попробуйте отправить ещё раз.';
+      ui['chat-status'].hidden = false;
+    }
+    chatInput.focus({preventScroll:true});
+  });
+
   const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   document.addEventListener('keydown', event => {
+    if (screen === 'chat') {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        closeChat();
+      }
+      return;
+    }
+    if (screen === 'play' && Coop.room && event.key === 'Enter' && !event.repeat) {
+      event.preventDefault();
+      openChat();
+      return;
+    }
     if (event.code === 'Tab' && !event.repeat && (screen === 'play' || screen === 'inventory')) {
       event.preventDefault();
       if (screen === 'play') openBag();
@@ -1091,6 +1168,7 @@
   ui['touch-pause'].addEventListener('click', () => show('pause'));
 
   if (Coop.room) {
+    ui['open-chat'].hidden = false;
     ui.play.textContent = 'Войти в шахту';
     ui['nickname-field'].hidden = false;
     try { ui.nickname.value = localStorage.getItem('depth-signal-nickname') ?? ''; } catch {}

@@ -215,3 +215,33 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   #update-banner:not([hidden]) + .top #sound[aria-pressed="true"]::before { content: '🔇'; }
 }
 #update-banner:not([hidden]) ~ .overlay:not(.intro) { padding-top: 68px; }
+
+#open-chat { pointer-events: auto; display: flex; align-items: center; gap: 7px; padding: 5px 9px; font-size: .8rem; }
+#open-chat kbd { margin-left: auto; }
+#chat-count { padding: 1px 5px; background: var(--accent); color: #242014; border-radius: 9px; }
+#chat, #chat-preview {
+  position: absolute; left: 28px; width: min(390px, calc(100% - 56px));
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px #0004;
+  background: #141e1bf5; overflow-wrap: anywhere;
+}
+#chat-preview { bottom: 205px; padding: 10px 14px; font-size: .85rem; }
+#chat-preview > div { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#chat { z-index: 5; bottom: 24px; display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 10px; padding: 14px; max-height: calc(100% - 100px); }
+#chat .panel-head { margin: 0; }
+#close-chat { padding: 5px 9px; }
+#chat-log { height: min(32vh, 260px); overflow-y: auto; overscroll-behavior: contain; font-size: .9rem; line-height: 1.45; }
+#chat-log:empty::before { content: 'Здесь видны сообщения игроков этой шахты.'; color: var(--muted); }
+#chat-log > div { padding: 4px 0; }
+#chat-log b, #chat-preview b { color: var(--mint); margin-right: 5px; }
+#chat-log .chat-self, #chat-status { color: var(--accent); }
+#chat-status { font-size: .82rem; }
+#chat-form { display: flex; gap: 8px; }
+#chat-input { flex: 1; min-width: 0; border: 1px solid var(--line); background: #0e1613; color: var(--ink); border-radius: 7px; padding: 9px; font: inherit; }
+#chat-input:focus { outline: 1px solid var(--mint); }
+#chat-send { font-size: .85rem; padding: 8px 12px; }
+@media (pointer: coarse), (max-width: 600px) {
+  #chat, #chat-preview { left: 12px; width: min(390px, calc(100% - 24px)); }
+  #chat { bottom: 12px; padding: 10px; }
+  #open-chat kbd { display: none; }
+  #chat-preview { bottom: 280px; }
+}
