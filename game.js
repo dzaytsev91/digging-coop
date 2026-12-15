@@ -59,6 +59,7 @@
   let reconnectAnchor;
   let revision = -1;
   let digPending = false;
+  const pendingShopButtons = new Set();
 
   if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = 'Продолжить раскопки';
   ui.cut.hidden = true;
@@ -183,6 +184,7 @@
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
     accountFromRoom(account);
+    if (screen === 'shop') drawShop();
     if (rescuePending) {
       rescuePending = false;
       show('pause');
@@ -438,6 +440,7 @@
     if (!ui.samples.children.length) ui.samples.textContent = 'Рудных образцов нет';
     const valuable = rules.treasureValue(state);
     ui['treasure-trade'].hidden = !valuable;
+    ui['sell-treasures'].disabled = !valuable;
     ui['sell-treasures'].textContent = 'Продать за ' + valuable + ' ₽';
     ui['sell-treasures'].setAttribute('aria-label', 'Продать находки за ' + valuable + ' ₽');
     ui['treasure-samples'].replaceChildren(...valuableItems().map(({ore, amount}) => {
@@ -502,6 +505,7 @@
     ui['buy-lamp'].disabled = state.credits < rules.lampPrice;
     ui['shop-lamps'].textContent = state.lamps;
     ui.transmit.hidden = state.won || !state.found.every(Boolean);
+    for (const id of pendingShopButtons) ui[id].disabled = true;
   }
 
   function directionTo(x, z) {
@@ -890,9 +894,14 @@
   ui['open-bag'].addEventListener('click', openBag);
   function bindShopButton(id, type, local) {
     ui[id].addEventListener('click', async () => {
+      pendingShopButtons.add(id);
       ui[id].disabled = true;
-      if (await purchase(type,local)) save();
-      drawShop();
+      try {
+        if (await purchase(type,local)) save();
+      } finally {
+        pendingShopButtons.delete(id);
+        drawShop();
+      }
     });
   }
 
