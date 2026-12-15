@@ -41,6 +41,14 @@ function makeFieldEffects(context) {
       gain.disconnect();
     };
     source.start();
+    return source;
+  }
+
+  let coinSound = null;
+  function purchase() {
+    if (coinSound) return;
+    coinSound = play(coins,0.46);
+    coinSound.addEventListener('ended', () => { coinSound = null; }, {once:true});
   }
 
   const loop = context.createBuffer(1, Math.round(context.sampleRate * 1.6), context.sampleRate);
@@ -117,7 +125,7 @@ function makeFieldEffects(context) {
   return {
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
-    purchase: () => play(coins,0.46),
+    purchase,
     sale: () => play(saleChime,0.24),
     thrust, detectorPing,
   };
