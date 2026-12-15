@@ -28,10 +28,10 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   texture.anisotropy = 4;
   const dirtMaterial = new T.MeshLambertMaterial({ vertexColors: true, map: texture, side: T.DoubleSide });
   dirtMaterial.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
+    shader.vertexShader = 'attribute float lampGlow; varying float wallGlow; varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
       shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nsoilPosition = position;\nsoilNormal = normal;');
-    shader.fragmentShader = 'varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
+        '#include <begin_vertex>\nwallGlow = lampGlow * mix(.18, 1., smoothstep(4., 14., distance(cameraPosition, position))); soilPosition = position;\nsoilNormal = normal;');
+    shader.fragmentShader = 'varying float wallGlow; varying vec3 soilPosition;\nvarying vec3 soilNormal;\n' +
       shader.fragmentShader.replace('#include <map_fragment>', `
         vec3 weights = pow(abs(normalize(soilNormal)), vec3(5.));
         weights /= weights.x + weights.y + weights.z;
@@ -40,6 +40,9 @@ function makeTerrainMeshes(scene, applySkyExposure) {
                   + texture2D(map, positionMeters.xz) * weights.y
                   + texture2D(map, positionMeters.xy) * weights.z;
         diffuseColor *= grit;
+      `).replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(12., 6., 2.) * wallGlow;
       `);
   };
 
@@ -188,7 +191,58 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     return mesh;
   }
 
-  function replaceChunk(id, mesh) {
+  // Cache a soft pool of light on the rock, independent of the moving point-light budget.
+  let lamps = [];
+  const glowRadius = 3.6;
+  function bakeGlow(mesh, terrain) {
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const nearby = lamps.filter(p => geometry.boundingBox.distanceToPoint(p) < glowRadius);
+    const {position, normal} = geometry.attributes;
+    const attr = geometry.attributes.lampGlow ?? new T.BufferAttribute(new Uint8Array(position.count),1,true);
+    const glow = attr.array.fill(0);
+    for (const p of nearby) {
+      // Share visibility checks between vertices in the same 25 cm patch.
+      const blocked = new Int8Array(32 ** 3);
+      for (let i = 0; i < position.count; i++) {
+        const x = p.x-position.getX(i), y = p.y-position.getY(i), z = p.z-position.getZ(i);
+        const d2 = x*x + y*y + z*z;
+        if (d2 >= glowRadius ** 2) continue;
+        const facing = x*normal.getX(i) + y*normal.getY(i) + z*normal.getZ(i);
+        if (facing <= 0) continue;
+        const key = Math.floor(x*4)+16 + (Math.floor(y*4)+16)*32 + (Math.floor(z*4)+16)*1024;
+        const distance = Math.sqrt(d2);
+        if (!blocked[key]) {
+          blocked[key] = -1;
+          for (let step = .2; step < distance-.12; step += .2) {
+            const t = step/distance;
+            if (terrain.density(p.x-x*t,p.y-y*t,p.z-z*t) > .015) {
+              blocked[key] = 1;
+              break;
+            }
+          }
+        }
+        if (blocked[key] > 0) continue;
+        const amount = (1-distance/glowRadius) ** 2 * (.4 + .6*facing/distance);
+        glow[i] = Math.max(glow[i],Math.round(255*amount));
+      }
+    }
+    attr.needsUpdate = true;
+    geometry.setAttribute('lampGlow',attr);
+  }
+
+  function setLamps(points, terrain) {
+    const key = p => [p.x,p.y,p.z].join(',');
+    const oldKeys = new Set(lamps.map(key)), newKeys = new Set(points.map(key));
+    const changed = lamps.filter(p => !newKeys.has(key(p))).concat(points.filter(p => !oldKeys.has(key(p))));
+    lamps = points;
+    if (!changed.length) return;
+    for (const mesh of chunks.values()) {
+      if (changed.some(p => mesh.geometry.boundingBox.distanceToPoint(p) < glowRadius)) bakeGlow(mesh,terrain);
+    }
+  }
+
+  function replaceChunk(id, mesh, terrain) {
     const previous = chunks.get(id);
     if (previous) {
       scene.remove(previous);
@@ -196,6 +250,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
       chunks.delete(id);
     }
     if (mesh) {
+      bakeGlow(mesh,terrain);
       chunks.set(id, mesh);
       scene.add(mesh);
     }
@@ -356,7 +411,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     include({ xMin: -edge, xMax: edge, yMin: -spacing, yMax: 0, zMin: -edge, zMax: edge }, changed,false);
     for (const edit of terrain.cuts) include(Soil.bounds(edit, 0.25),changed);
     changed.forEach((entry,id) => {
-      replaceChunk(id,build(terrain,...entry));
+      replaceChunk(id,build(terrain,...entry),terrain);
       if (entry[3]) revealInChunk(terrain,entry);
     });
   }
@@ -374,7 +429,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     }
     if (dirtyChunks.size) return false;
     for (const [id,{entry,mesh}] of readyChunks) {
-      replaceChunk(id,mesh);
+      replaceChunk(id,mesh,terrain);
       revealInChunk(terrain,entry);
     }
     readyChunks.clear();
@@ -396,5 +451,5 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     return hit ? { point: hit.point, deposit: hit.object.userData.deposit } : null;
   }
 
-  return { update, drain, collect, aim };
+  return { update, drain, collect, aim, setLamps };
 }

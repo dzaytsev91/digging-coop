@@ -83,7 +83,9 @@ function makeWorld(container, seed) {
             pow(sunDot, 900.) * vec3(.38,.24,.085) +
             smoothstep(.99965,.99987,sunDot) * vec3(3.2,2.1,1.08));
           // A distant opening covers only a few pixels. Lift the visible sky alone.
-          base *= 1. + 2. * ambient * smoothstep(8., 65., -cameraPosition.y);
+          float deep = smoothstep(8., 65., -cameraPosition.y);
+          base *= 1. + 4. * ambient * deep;
+          base += vec3(.14,.28,.52) * deep * (1. - ambient);
           gl_FragColor = vec4(base, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -127,8 +129,9 @@ function makeWorld(container, seed) {
               any(greaterThanEqual(horizontal, vec2(width)))) return 0.;
           vec2 uv = clamp(horizontal, vec2(.5), vec2(width - .5)) / width;
           if (depth > 10.) {
-            float openDepth = texture2D(skyExposure, vec2(floor(horizontal) + .5) / vec2(width,width*layers)).g * 255.;
-            shaft = smoothstep(10., 18., depth) * smoothstep(0., 1., openDepth - depth + .5) * .32 / (1. - point.y * .024);
+            vec2 openDepth = texture2D(skyExposure, vec2(floor(horizontal) + .5) / vec2(width,width*layers)).gb * 255.;
+            vec2 clear = smoothstep(vec2(0.), vec2(1.), openDepth - depth + .5);
+            shaft = smoothstep(10., 18., depth) * max(clear.x, .45 * clear.y) * .34 / (1. - point.y * .018);
           }
           if (depth >= layers) return shaft;
           float slice = clamp(depth - .5, 0., layers - 1.);
@@ -145,7 +148,7 @@ function makeWorld(container, seed) {
         float exposure = sampleSkyExposure(airSide, shaft);
         float bounce = min(.72, 2.4 * exposure);
         reflectedLight.indirectDiffuse *= mix(exposure, bounce, smoothstep(0., 2., -airSide.y));
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * (shaft * skyDay * 4.5);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * (shaft * (3.4 + skyDay * 4.8));
       `);
     };
     return material;
@@ -438,7 +441,7 @@ function makeWorld(container, seed) {
 
   const fixtures = new T.Group();
   scene.add(fixtures);
-  const bulbs = new T.MeshBasicMaterial({ color: 0xffe6a5 });
+  const bulbs = new T.MeshBasicMaterial({ color: 0xffe6a5, fog: false });
   const lampLights = Array.from({length: 6}, () => {
     const light = new T.PointLight(0xffdfaa, 0, 9.5, 0.82);
     scene.add(light);
@@ -457,7 +460,7 @@ function makeWorld(container, seed) {
         strength = smoothstep(2., 12., d);
         eye.xyz *= 1. - .135 / max(.2, d);
         gl_Position = projectionMatrix * eye;
-        gl_PointSize = clamp(280. / max(1., d), 15., 70.);
+        gl_PointSize = clamp(280. / max(1., d), 23., 70.);
       }`,
     fragmentShader: `
       varying float strength;
@@ -510,6 +513,7 @@ function makeWorld(container, seed) {
 
   function applyLampLighting() {
     if (halosDirty) {
+      terrainMeshes.setLamps(fixturesList.map(fixture => fixture.position),terrain);
       halos.geometry.dispose();
       halos.geometry = new T.BufferGeometry().setFromPoints(fixturesList.map(fixture => fixture.position));
       halos.visible = fixturesList.length > 0;

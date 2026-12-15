@@ -82,6 +82,16 @@ const Daylight = (() => {
         if (data[i*4+1] !== depth) changed = true;
         data[i*4+1] = depth;
       }
+      // Blue stores the deepest adjacent open column for soft light on the shaft rim.
+      if (changed) {
+        for (let z=Math.max(0,z0-1); z<=Math.min(width-1,z1+1); z++) {
+          for (let x=Math.max(0,x0-1); x<=Math.min(width-1,x1+1); x++) {
+            const i = (x + width*z)*4;
+            data[i+2] = Math.max(x ? data[i-3] : 0, x+1<width ? data[i+5] : 0,
+              z ? data[i-width*4+1] : 0, z+1<width ? data[i+width*4+1] : 0);
+          }
+        }
+      }
       return changed;
     }
 

@@ -110,3 +110,20 @@ test('vertical skylight continues down an open shaft and stops at an intact roof
   field.rebuild(Soil.create(5, []))
   assert.equal(field.exposureAt(point(-101)),0)
 })
+
+test('shaft rim receives reflected light at 112 m only after the roof opens', () => {
+  const field = Daylight.createDiffuseField(Soil.edge)
+  let sealed = true
+  const terrain = {density(x,y,z) {
+    if (x !== .25 || z !== .25 || y < -112.5) return 1
+    return sealed && y < -40 && y > -41 ? 1 : -1
+  }}
+  const center = (field.width / 2) * (field.width + 1)
+  const rim = offset => field.data[(center + offset) * 4 + 2] * field.spacing
+  field.rebuild(terrain)
+  assert.equal(rim(1),40)
+  sealed = false
+  field.extendShafts(terrain,{xMin:.1,xMax:.4,zMin:.1,zMax:.4,yMin:-42,yMax:-39})
+  for (const offset of [1,-1,field.width,-field.width]) assert.ok(rim(offset) >= 112)
+  assert.equal(rim(2),0)
+})
