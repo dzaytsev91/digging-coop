@@ -352,7 +352,7 @@ function makeWorld(container, seed) {
     scene.fog.color.copy(nightFog).lerp(dayFog, daylight.ambient);
     const sunlit = daylight.direct > 0;
     const sourceDirection = sunlit ? skyDirection : moonDirection;
-    skyLight.intensity = sunlit ? 2.45 * daylight.direct : 0.44 * daylight.moon;
+    skyLight.intensity = sunlit ? 3.15 * daylight.direct : 0.44 * daylight.moon;
     skyLight.color.copy(sunlit ? sunlightColor : moonlightColor);
     hemisphere.intensity = 0.62 * daylight.ambient + 0.14 * daylight.moon;
     hemisphere.color.copy(moonlightSky).lerp(daylightSky,daylight.ambient);
