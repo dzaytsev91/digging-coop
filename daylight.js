@@ -59,9 +59,40 @@ const Daylight = (() => {
     const steps = new Int8Array(layerSize * layers);
     const queue = new Int32Array(steps.length);
 
+    // Green in the first slice stores the unobstructed depth in half metres.
+    // Excavation only removes soil, so resume at the previous obstruction.
+    const frontier = new Uint16Array(layerSize);
+    const samplesPerMetre = 8;
+    const samplesPerLayer = samplesPerMetre * spacing;
+    let indexedTerrain;
+    function extendShafts(terrain, area) {
+      const first = v => Math.max(0, Math.floor((v + edge) / spacing));
+      const last = v => Math.min(width - 1, Math.floor((v + edge) / spacing));
+      const x0 = area ? first(area.xMin) : 0, x1 = area ? last(area.xMax) : width - 1;
+      const z0 = area ? first(area.zMin) : 0, z1 = area ? last(area.zMax) : width - 1;
+      let changed = false;
+      for (let z=z0; z<=z1; z++) for (let x=x0; x<=x1; x++) {
+        const i = x + width*z;
+        let step = frontier[i];
+        if (area && -(step+1)/samplesPerMetre > area.yMax) continue;
+        const px = (x+0.5)*spacing-edge, pz = (z+0.5)*spacing-edge;
+        while (step < 255*samplesPerLayer && terrain.density(px,-(step+1)/samplesPerMetre,pz) <= 0) step++;
+        frontier[i] = step;
+        const depth = Math.floor(step/samplesPerLayer);
+        if (data[i*4+1] !== depth) changed = true;
+        data[i*4+1] = depth;
+      }
+      return changed;
+    }
+
     function rebuild(terrain) {
       data.fill(0);
       steps.fill(0);
+      if (indexedTerrain !== terrain) {
+        indexedTerrain = terrain;
+        frontier.fill(0);
+      }
+      extendShafts(terrain);
       let end = 0;
       function visit(x, y, z, step) {
         const index = x + width * z + layerSize * y;
@@ -103,11 +134,14 @@ const Daylight = (() => {
       const column = Math.floor((x + edge) / spacing);
       const row = Math.floor((z + edge) / spacing);
       const layer = Math.floor(-y / spacing);
-      if (column < 0 || column >= width || row < 0 || row >= width || layer >= layers) return 0;
-      return data[4 * (column + width * row + layerSize * layer)] / 255;
+      if (column < 0 || column >= width || row < 0 || row >= width) return 0;
+      const i = column + width * row;
+      const diffuse = layer < layers ? data[4 * (i + layerSize * layer)] / 255 : 0;
+      const open = data[4*i+1] * spacing;
+      return Math.max(diffuse, -y <= open ? 0.32 / (1 - y * 0.024) : 0);
     }
 
-    return { spacing, width, layers, data, rebuild, exposureAt };
+    return { spacing, width, layers, data, rebuild, extendShafts, exposureAt };
   }
 
   return { atTime, atElapsed, visibility, createDiffuseField };

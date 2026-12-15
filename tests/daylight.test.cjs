@@ -89,3 +89,24 @@ test('moonlight moves across the night sky and is blocked by rock', () => {
   assert.equal(Daylight.visibility(shaft,point,direction),true)
   assert.equal(Daylight.visibility(Soil.create(5, []),point,direction),false)
 })
+
+test('vertical skylight continues down an open shaft and stops at an intact roof', () => {
+  const shaft = Soil.create(5, [])
+  const field = Daylight.createDiffuseField(Soil.edge)
+  const point = y => ({x:0.25,y,z:0.25})
+  for (let d=0; d<105; d+=0.6) {
+    if (d<48 || d>51) shaft.cut({...point(-d),radius:0.72})
+  }
+  field.rebuild(shaft)
+  assert.ok(field.exposureAt(point(-12)) > field.exposureAt(point(-45)))
+  assert.ok(field.exposureAt(point(-45)) > 0)
+  assert.equal(field.exposureAt(point(-101)),0)
+  for (let d=48; d<=51; d+=0.6) shaft.cut({...point(-d),radius:0.72})
+  const area = {xMin:-1,xMax:1,zMin:-1,zMax:1,yMin:-52,yMax:-47}
+  assert.equal(field.extendShafts(shaft,area),true)
+  assert.equal(field.extendShafts(shaft,area),false)
+  assert.ok(field.exposureAt(point(-101))>0)
+  assert.equal(field.exposureAt({...point(-101),x:3}),0)
+  field.rebuild(Soil.create(5, []))
+  assert.equal(field.exposureAt(point(-101)),0)
+})

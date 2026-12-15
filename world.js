@@ -82,6 +82,8 @@ function makeWorld(container, seed) {
           base += direct * (pow(sunDot, 100.) * vec3(.34,.20,.085) +
             pow(sunDot, 900.) * vec3(.38,.24,.085) +
             smoothstep(.99965,.99987,sunDot) * vec3(3.2,2.1,1.08));
+          // A distant opening covers only a few pixels. Lift the visible sky alone.
+          base *= 1. + 2. * ambient * smoothstep(8., 65., -cameraPosition.y);
           gl_FragColor = vec4(base, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -104,6 +106,7 @@ function makeWorld(container, seed) {
     material.customProgramCacheKey = () => compile.toString() + ':sky-exposure';
     material.onBeforeCompile = shader => {
       compile.call(material,shader);
+      shader.uniforms.skyDay = sky.material.uniforms.ambient;
       shader.uniforms.skyExposure = {value:skyTexture};
       shader.vertexShader = 'varying vec3 skyExposurePosition;\n' + shader.vertexShader.replace(
         '#include <project_vertex>',
@@ -112,28 +115,37 @@ function makeWorld(container, seed) {
       shader.fragmentShader = `
         varying vec3 skyExposurePosition;
         uniform sampler2D skyExposure;
-        float sampleSkyExposure(vec3 point) {
+        uniform float skyDay;
+        float sampleSkyExposure(vec3 point, out float shaft) {
+          shaft = 0.;
           if (point.y >= 0.) return 1.;
           vec2 horizontal = (point.xz + ${Soil.edge.toFixed(1)}) / ${diffuseField.spacing.toFixed(1)};
           float width = ${diffuseField.width.toFixed(1)};
           float layers = ${diffuseField.layers.toFixed(1)};
           float depth = -point.y / ${diffuseField.spacing.toFixed(1)};
-          if (depth >= layers || any(lessThan(horizontal, vec2(0.))) ||
+          if (any(lessThan(horizontal, vec2(0.))) ||
               any(greaterThanEqual(horizontal, vec2(width)))) return 0.;
           vec2 uv = clamp(horizontal, vec2(.5), vec2(width - .5)) / width;
+          if (depth > 10.) {
+            float openDepth = texture2D(skyExposure, vec2(floor(horizontal) + .5) / vec2(width,width*layers)).g * 255.;
+            shaft = smoothstep(10., 18., depth) * smoothstep(0., 1., openDepth - depth + .5) * .32 / (1. - point.y * .024);
+          }
+          if (depth >= layers) return shaft;
           float slice = clamp(depth - .5, 0., layers - 1.);
           float lower = floor(slice);
           float upper = min(lower + 1., layers - 1.);
           float a = texture2D(skyExposure, vec2(uv.x, (uv.y + lower) / layers)).r;
           float b = texture2D(skyExposure, vec2(uv.x, (uv.y + upper) / layers)).r;
-          return mix(a, b, fract(slice));
+          return max(shaft, mix(a, b, fract(slice)));
         }
       ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
         vec3 airSide = skyExposurePosition + inverseTransformDirection(normal, viewMatrix) * .32;
-        float exposure = sampleSkyExposure(airSide);
+        float shaft;
+        float exposure = sampleSkyExposure(airSide, shaft);
         float bounce = min(.72, 2.4 * exposure);
         reflectedLight.indirectDiffuse *= mix(exposure, bounce, smoothstep(0., 2., -airSide.y));
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * (shaft * skyDay * 4.5);
       `);
     };
     return material;
@@ -376,6 +388,7 @@ function makeWorld(container, seed) {
     terrain = nextTerrain;
     terrainMeshes.update(terrain, area);
     if (!area || area.yMax > -diffuseField.spacing * diffuseField.layers) skyFieldDirty = true;
+    else if (!skyFieldDirty && diffuseField.extendShafts(terrain,area)) skyTexture.needsUpdate = true;
     if (!area) shadowDirty = true;
   }
 
@@ -570,7 +583,7 @@ function makeWorld(container, seed) {
   function isLit(point) {
     if (fixturesList.some(fixture => fixture.position.distanceToSquared(point) < 9 ** 2)) return true;
     if (shopLampPositions.some(position => position.distanceToSquared(point) < 3.5 ** 2)) return true;
-    if (hemisphere.intensity * diffuseField.exposureAt(point) >= 0.062) return true;
+    if (hemisphere.intensity * diffuseField.exposureAt(point) >= (point.y < -10 ? 0.05 : 0.062)) return true;
     if (skyLight.intensity <= 0.03 || !Daylight.visibility(terrain, point, lightDirection)) return false;
     shadowProbe.set(shadowOrigin.copy(point).addScaledVector(lightDirection, 0.055), lightDirection);
     shadowHits.length = 0;

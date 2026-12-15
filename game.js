@@ -294,7 +294,7 @@
 
   function playTradeSound(type) {
     if (muted || audio?.state !== 'running') return;
-    if (type === 'sell' || type === 'sell-treasures') fieldEffects?.coinDrop();
+    if (type === 'sell' || type === 'sell-treasures') fieldEffects?.cashSale();
     else if (type !== 'transmit') fieldEffects?.cashDrawer();
   }
 
@@ -676,7 +676,7 @@
   }
 
   function orient(bob = 0) {
-    pitch = THREE.MathUtils.clamp(pitch, -1.555, 1.555);
+    pitch = THREE.MathUtils.clamp(pitch, -1.555, 1.5699);
     camera.rotation.set(pitch, yaw, 0);
     camera.position.set(player.x, player.y + 1.54 + bob, player.z);
   }
