@@ -1015,13 +1015,19 @@
     const atBottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 32;
     const row = document.createElement('div');
     const name = document.createElement('b');
-    name.textContent = message.name;
+    name.textContent = mine ? 'Вы (' + message.name + ')' : message.name;
     if (mine) name.className = 'chat-self';
     row.append(name,document.createTextNode('  ' + message.text));
     chatLog.append(row);
     if (chatLog.childElementCount > 50) chatLog.firstElementChild.remove();
     if (mine || atBottom) chatLog.scrollTop = chatLog.scrollHeight;
-    preview.append(row.cloneNode(true));
+    const recent = row.cloneNode(true);
+    if (mine) recent.firstElementChild.textContent = 'Вы';
+    if (!history) {
+      recent.classList.add('chat-new');
+      recent.addEventListener('animationend', () => recent.classList.remove('chat-new'), {once:true});
+    }
+    preview.append(recent);
     if (preview.childElementCount > 3) preview.firstElementChild.remove();
     preview.hidden = false;
     if (history || mine || screen === 'chat') return;

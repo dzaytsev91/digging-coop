@@ -233,6 +233,14 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 #chat-preview > div:last-child { -webkit-line-clamp: 5; }
 #chat-preview > div:not(:last-child) { opacity: .8; }
 #chat-preview .chat-self { color: var(--accent); }
+#chat-preview > .chat-new { animation: chat-arrival 3s ease-out; border-radius: 4px; }
+@keyframes chat-arrival {
+  0%, 35% { background-color: #91ddc133; box-shadow: 0 0 0 3px #91ddc133; opacity: 1; }
+  100% { background-color: transparent; box-shadow: 0 0 0 3px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #chat-preview > .chat-new { animation: none; }
+}
 #chat-retention { font-size: .74rem; color: var(--muted); }
 #chat { z-index: 5; bottom: 24px; display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; gap: 10px; padding: 14px; max-height: calc(100% - 100px); }
 #chat .panel-head { margin: 0; }

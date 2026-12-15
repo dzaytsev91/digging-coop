@@ -5,7 +5,7 @@ const game = require('../logic.js')
 test('rare finds are deterministic, buried, and the detector responds to distance and aim', () => {
   const state = game.createGame(5)
   const {terrain} = state
-  assert.equal(terrain.treasures.length, 22)
+  assert.equal(terrain.treasures.length, 23)
   assert.deepEqual(terrain.treasures, game.createGame(5).terrain.treasures)
   const find = terrain.treasures[0]
   assert.equal(terrain.isExposed(find), false)
@@ -18,8 +18,8 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   assert.ok(facing.strength > away.strength + 30)
   assert.ok(game.detectorInterval(facing.distance,facing.facing) <
     game.detectorInterval(away.distance,away.facing))
-  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.31},{x:0,y:0,z:-1}))
-  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.33},{x:0,y:0,z:-1}),null)
+  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.751},{x:0,y:0,z:-1}))
+  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.753},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:0.5,y:1.68,z:4.7},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:70,y:20,z:0},{x:0,y:0,z:-1}),null)
 })
@@ -78,10 +78,10 @@ test('cheap and mid-priced finds trigger the detector, survive a save and sell a
     return price >= 10 && price < 110
   })
   assert.equal(cheap.length, 7)
-  assert.equal(mid.length, 4)
+  assert.equal(mid.length, 5)
   assert.ok(new Set(mid.map(item => item.treasure)).size >= 3)
   const finds = [...cheap,...mid]
-  assert.equal(new Set(terrain.treasures.map(item => item.id)).size, 22)
+  assert.equal(new Set(terrain.treasures.map(item => item.id)).size, 23)
   assert.deepEqual(terrain.treasures.slice(0,11).map(item => item.y),
     [-5.5,-14.5,-24.5,-35.5,-46.5,-57.5,-68.5,-79.5,-90.5,-101.5,-109.5])
   for (const find of finds) {
@@ -101,17 +101,34 @@ test('cheap and mid-priced finds trigger the detector, survive a save and sell a
   assert.equal(game.exchangeTreasures(saved),0)
 })
 
-test('an out-of-range artifact does not mask a capsule within its original radius', () => {
+test('an out-of-range artifact does not mask a capsule within its extended radius', () => {
   const state = game.createGame(5)
   const origin = {x:0,y:0,z:0}
   const aim = {x:1,y:0,z:0}
-  const artifact = {id:1,x:4.33,y:0,z:0,treasure:0}
-  const capsule = {id:2,x:4.79,y:0,z:0,capsule:0}
+  const artifact = {id:1,x:4.753,y:0,z:0,treasure:0}
+  const capsule = {id:2,x:5.279,y:0,z:0,capsule:0}
   state.terrain.detectorTargets.splice(0,Infinity,artifact,capsule)
   assert.equal(game.detectTreasure(state,origin,aim).capsule,true)
-  capsule.x = 4.81
+  capsule.x = 5.281
   assert.equal(game.detectTreasure(state,origin,aim),null)
-  artifact.x = 4.31
+  artifact.x = 4.751
   assert.equal(game.detectTreasure(state,origin,aim).capsule,false)
-  assert.equal(game.detectorInterval(4.32,1,false),game.detectorInterval(4.8,1,true))
+  assert.equal(game.detectorInterval(4.752,1,false),game.detectorInterval(5.28,1,true))
+})
+
+test('ten seeds have 5 percent more detectable artifacts, without changing capsule count', () => {
+  let total = 0
+  for (let seed=0; seed<10; seed++) {
+    const state = game.createGame(seed)
+    const {treasures, detectorTargets} = state.terrain
+    assert.ok([23,24].includes(treasures.length))
+    assert.equal(detectorTargets.length,treasures.length + 3)
+    total += treasures.length
+    for (const item of treasures.slice(22)) {
+      const signal = game.detectTreasure(state,item,{x:0,y:-1,z:0})
+      assert.equal(signal.distance,0)
+      assert.equal(signal.capsule,false)
+    }
+  }
+  assert.equal(total,231)
 })

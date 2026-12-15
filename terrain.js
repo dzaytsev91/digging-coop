@@ -328,7 +328,10 @@ const Soil = (() => {
       }
     }
     capsules.forEach(({x, depth, z}, capsule) => addDeposit(x, depth, z, { capsule }));
-    caches.forEach(([depth, treasure], index) => {
+    // Append to preserve the IDs of existing finds. 22 × 1.05 = 23.1 per shaft.
+    const roomCaches = [...caches, [16,11]];
+    if (seed % 10 === 0) roomCaches.push([64,12]);
+    roomCaches.forEach(([depth, treasure], index) => {
       const spread = index === 0 ? 2 : 5;
       const x = Math.floor(noise(index, depth, 15, seed) * (spread * 2 + 1)) - spread;
       const z = Math.floor(noise(index, depth, 23, seed) * (spread * 2 + 1)) - spread;
