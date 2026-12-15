@@ -146,6 +146,32 @@ const Soil = (() => {
     return false;
   }
 
+  function verticalContact(terrain, collides, {x, y, z}, dy) {
+    const nextY = y + dy;
+    if (!collides(x, nextY, z)) return {x, y: nextY, z, grounded: false, blocked: false};
+    if (dy >= 0) return {x, y, z, grounded: false, blocked: true};
+
+    // A solid platform can support the player independently of the terrain.
+    const onPlatform = !bodyIntersects(terrain, x, nextY, z);
+    const hasFooting = onPlatform || bodySamples.every(([dx, dz]) =>
+      terrain.density(x + dx * 0.13, y - 0.19, z + dz * 0.13) > 0.012);
+    if (hasFooting) return {x, y, z, grounded: true, blocked: true};
+
+    // Move just far enough away from the contact to let the vertical step continue.
+    const slide = Math.max(0.03, -dy);
+    for (const distance of [slide, slide * 2]) {
+      for (let i = 1; i < bodySamples.length; i++) {
+        const [dx, dz] = bodySamples[i];
+        const nextX = x + dx * distance;
+        const nextZ = z + dz * distance;
+        if (!collides(nextX, y, nextZ) && !collides(nextX, nextY, nextZ)) {
+          return {x: nextX, y: nextY, z: nextZ, grounded: false, blocked: false};
+        }
+      }
+    }
+    return {x, y, z, grounded: false, blocked: true};
+  }
+
   function resumeNearExcavation(terrain) {
     const latest = terrain.cuts.at(-1);
     if (!latest) return null;
@@ -384,7 +410,7 @@ const Soil = (() => {
     return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

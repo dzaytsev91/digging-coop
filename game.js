@@ -27,7 +27,6 @@
   const lastClear = { ...player };
   let yaw = state.position?.yaw ?? 0;
   let pitch = state.position?.pitch ?? -0.385;
-  let climbGrace = 0;
   let screen = 'intro';
   let digging = false;
   let digRequested = false;
@@ -548,7 +547,7 @@
     ui['touch-station'].disabled = !stationInReach();
   }
 
-  const { bodySamples, bodyIntersects } = Soil;
+  const { bodySamples, bodyIntersects, verticalContact } = Soil;
   function collides(x, y, z) {
     const onPad = Math.abs(x - spawn.x) < 1.58 && Math.abs(z - spawn.z) < 1.15;
     if (onPad && y < spawn.y - 0.005 && y + 1.66 > 0 && y > -0.12) return true;
@@ -593,12 +592,6 @@
     if (dz) fitPosition(player.x, player.y, z);
   }
 
-  function gripNearby() {
-    if (player.y > 0.12) return false;
-    return [0.12, 0.7, 1.23].some(height => bodySamples.slice(1).some(([x, z]) =>
-      state.terrain.density(player.x + x * 0.57, player.y + height, player.z + z * 0.57) > 0.02));
-  }
-
   function lift(dt) {
     const jetpack = rules.jetpackStats(state);
     const thrusting = jetpack.thrust > 0 && keys.has('Jetpack') && state.fuel > 0;
@@ -608,21 +601,10 @@
       const liftSpeed = Math.min(jetpack.speed,player.vy + (jetpack.thrust-rules.gravity) * burnTime);
       player.vy = Math.max(-13,liftSpeed - rules.gravity * (dt-burnTime));
       state.fuel = Math.max(0,state.fuel - burnTime * rules.jetpackBurnRate);
-      climbGrace = 0;
       return;
     }
     if (player.grounded && !keys.has('Jetpack')) state.fuel = Math.min(jetpack.seconds, state.fuel + dt * 2.6);
-    if (keys.has('Space')) {
-      if (gripNearby()) climbGrace = 0.34;
-      if (climbGrace > 0 && player.y < 0.28) {
-        player.vy = 2.0;
-        climbGrace -= dt;
-        return;
-      }
-      if (player.grounded) player.vy = 5.3;
-    } else {
-      climbGrace = 0;
-    }
+    if (player.grounded && keys.has('Space')) player.vy = 5.3;
     player.vy = Math.max(-13, player.vy - rules.gravity * dt);
   }
 
@@ -641,8 +623,12 @@
     const dy = player.vy * dt / verticalSteps;
     player.grounded = false;
     for (let i = 0; i < verticalSteps; i++) {
-      if (!fitPosition(player.x, player.y + dy, player.z)) {
-        player.grounded = dy < 0;
+      const contact = verticalContact(state.terrain, collides, player, dy);
+      player.x = contact.x;
+      player.y = contact.y;
+      player.z = contact.z;
+      if (contact.blocked) {
+        player.grounded = contact.grounded;
         player.vy = 0;
         break;
       }
@@ -911,7 +897,6 @@
     Object.assign(lastClear, spawn);
     yaw = 0;
     pitch = -0.385;
-    climbGrace = 0;
     save();
     show('intro');
     ui.play.focus();
@@ -938,7 +923,7 @@
     }
     if (event.repeat) return;
     if (code === 'KeyE') openStation();
-    if (code === 'KeyR') notify('Выбирайся по стенке с Space или на ранце с Shift');
+    if (code === 'KeyR') notify('Выбирайся по уступам с Space или на ранце с Shift');
     if (code === 'ShiftLeft' || code === 'ShiftRight') {
       keys.add('Jetpack');
       if (!rules.jetpackStats(state).thrust) notify('Реактивный ранец продаётся в магазине');
