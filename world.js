@@ -532,8 +532,35 @@ function makeWorld(container, seed) {
   box(detector, 0.027, 0.038, 0.57, 0, 0.085, -0.15, dark).rotation.x = 0.34;
   box(detector, 0.145, 0.13, 0.21, 0, 0.115, 0.035, detectorDark);
   box(detector, 0.139, 0.103, 0.012, 0, 0.122, 0.143, dark);
-  const blankScreen = new T.MeshBasicMaterial({color: 0x101c1b});
-  box(detector, 0.126, 0.087, 0.003, 0, 0.122, 0.15, blankScreen);
+  const screen = document.createElement('canvas');
+  screen.width = 320;
+  screen.height = 220;
+  const meter = screen.getContext('2d');
+  const meterTexture = new T.CanvasTexture(screen);
+  meterTexture.encoding = T.sRGBEncoding;
+  const display = new T.Mesh(new T.PlaneGeometry(0.126, 0.087),
+    new T.MeshBasicMaterial({map: meterTexture, toneMapped: false}));
+  display.position.set(0, 0.122, 0.15);
+  detector.add(display);
+
+  let lastLevel = 0;
+  function drawSignal(strength) {
+    const level = Math.ceil(strength / 10);
+    if (level === lastLevel) return;
+    lastLevel = level;
+    meter.fillStyle = '#0c211f';
+    meter.fillRect(0, 0, screen.width, screen.height);
+    for (let i = 0; i < 10; i++) {
+      const x = 18 + i * 29;
+      const height = 36 + i * 13;
+      const color = i < 4 ? '#ff9966' : i < 7 ? '#ffda70' : '#83ffc0';
+      meter.fillStyle = i < level ? color : '#294942';
+      meter.fillRect(x, 176 - height, 23, height);
+      meter.fillStyle = '#72968a';
+      meter.fillRect(x, 187, 23, 4);
+    }
+    meterTexture.needsUpdate = true;
+  }
 
   const shadowProbe = new T.Raycaster();
   const shadowOrigin = new T.Vector3();
@@ -685,8 +712,9 @@ function makeWorld(container, seed) {
       lastShadow = now;
     }
     applyLampLighting();
-    detector.visible = frame.detectorActive;
+    detector.visible = frame.detectorStrength > 0;
     if (detector.visible) {
+      drawSignal(frame.detectorStrength);
       const offset = Math.min(0.22, camera.aspect * 0.15);
       detector.position.set(-offset, -0.26 + frame.sway * 0.008, -0.58).multiplyScalar(detector.scale.x);
     }
