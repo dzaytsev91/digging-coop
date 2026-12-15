@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { bodyIntersects, verticalContact } = require('../terrain.js')
+const { bodyIntersects, stepUp, verticalContact } = require('../terrain.js')
 
 const collisionFor = terrain => (x, y, z) => bodyIntersects(terrain, x, y, z)
 
@@ -40,4 +40,19 @@ test('a ceiling stops upwards movement and an enclosed snag gives no footing', (
   const snagged = verticalContact(snag, collisionFor(snag), player, -0.04)
   assert.equal(snagged.grounded, false)
   assert.equal(snagged.blocked, true)
+})
+
+test('a player wedged between a lip and an overhang can step diagonally into clear space', () => {
+  const player = { x: 0, y: 0, z: 0 }
+  const collides = (x, y) => y < x * 0.6 || y > 0.035 + x * 1.5
+  assert.equal(collides(0.05, 0), true)
+  assert.equal(collides(0, 0.09), true)
+  const position = stepUp(collides, player, 0.05, 0)
+  assert.ok(position)
+  assert.equal(position.x, 0.05)
+  assert.ok(position.y > 0)
+  assert.equal(collides(position.x, position.y), false)
+  const ledge = stepUp((x, y) => x > 0.01 && y < 0.15, player, 0.05, 0)
+  assert.deepEqual(ledge, {x: 0.05, y: 0.18, z: 0})
+  assert.equal(stepUp((x, y) => y < x * 0.6 || x > 0.024 && x < 0.042, player, 0.05, 0), null)
 })

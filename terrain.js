@@ -146,6 +146,30 @@ const Soil = (() => {
     return false;
   }
 
+  function clearMovement(collides, x, y, z, dx, dy, dz) {
+    const steps = Math.ceil(Math.hypot(dx, dy, dz) / 0.02);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (collides(x + dx * t, y + dy * t, z + dz * t)) return false;
+    }
+    return true;
+  }
+
+  function stepUp(collides, {x, y, z}, nextX, nextZ) {
+    const dx = nextX - x;
+    const dz = nextZ - z;
+    for (const rise of [0.03, 0.06, 0.09, 0.18, 0.30]) {
+      const nextY = y + rise;
+      if (collides(nextX, nextY, nextZ)) continue;
+      if (clearMovement(collides, x, y, z, dx, rise, dz) ||
+          (clearMovement(collides, x, y, z, 0, rise, 0) &&
+           clearMovement(collides, x, nextY, z, dx, 0, dz))) {
+        return {x: nextX, y: nextY, z: nextZ};
+      }
+    }
+    return null;
+  }
+
   function verticalContact(terrain, collides, {x, y, z}, dy) {
     const nextY = y + dy;
     if (!collides(x, nextY, z)) return {x, y: nextY, z, grounded: false, blocked: false};
@@ -410,7 +434,7 @@ const Soil = (() => {
     return { cuts, collected, treasures, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

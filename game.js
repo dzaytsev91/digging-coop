@@ -547,7 +547,7 @@
     ui['touch-station'].disabled = !stationInReach();
   }
 
-  const { bodySamples, bodyIntersects, verticalContact } = Soil;
+  const { bodySamples, bodyIntersects, stepUp, verticalContact } = Soil;
   function collides(x, y, z) {
     const onPad = Math.abs(x - spawn.x) < 1.58 && Math.abs(z - spawn.z) < 1.15;
     if (onPad && y < spawn.y - 0.005 && y + 1.66 > 0 && y > -0.12) return true;
@@ -583,9 +583,10 @@
     const z = THREE.MathUtils.clamp(player.z + dz, -23, 23);
     if (fitPosition(x, player.y, z)) return;
     if (player.grounded) {
-      for (const lift of [0.09, 0.18, 0.30]) {
-        if (collides(player.x, player.y + lift, player.z)) break;
-        if (fitPosition(x, player.y + lift, z)) return;
+      const step = stepUp(collides, player, x, z);
+      if (step) {
+        Object.assign(player, step);
+        return;
       }
     }
     if (dx) fitPosition(x, player.y, player.z);
