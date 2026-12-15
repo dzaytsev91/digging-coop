@@ -51,7 +51,7 @@ const Excavation = (() => {
 
   const capsuleRange = 4.8;
   const artifactRange = capsuleRange * 0.9;
-  const shovelReach = 2.795;
+  const shovelReach = 3.21425;
 
   function traceGround(terrain, origin, direction, range) {
     const {x,y,z} = origin;
