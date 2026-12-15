@@ -760,7 +760,7 @@
     }
     if (result.status === 'treasure') {
       const find = rules.treasures[result.index];
-      notify(find.name + ' · ' + find.value + ' ₽ в магазине');
+      notify('+1 · ' + find.name);
     }
     if (result.status === 'capsule') {
       notify('Найдена капсула «' + rules.capsules[result.index].name + '»');
