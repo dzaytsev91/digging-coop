@@ -41,7 +41,7 @@ function makeWorld(container, seed) {
   const moonlightSky = new T.Color(0x8ca9d8);
   const daylightGround = new T.Color(0x7d625e);
   const moonlightGround = new T.Color(0x394659);
-  // Paint the lunar surface once. The sky shader keeps the lettering level with the horizon.
+  // Bake both the lunar relief and the hidden crater chains once at startup.
   const lunarCanvas = document.createElement('canvas');
   lunarCanvas.width = lunarCanvas.height = 512;
   const lunar = lunarCanvas.getContext('2d');
@@ -51,18 +51,55 @@ function makeWorld(container, seed) {
   gradient.addColorStop(1,'#94aecf');
   lunar.fillStyle = gradient;
   lunar.fillRect(0,0,512,512);
+  let sample = 0;
+  const lunarNoise = () => Soil.noise(sample++,17,3,1871);
+  function crater(x,y,r,shade) {
+    const relief = lunar.createRadialGradient(x+r*.26,y+r*.28,0,x,y,r);
+    relief.addColorStop(0,'#a4b7ce');
+    relief.addColorStop(.55,'#7186a4');
+    relief.addColorStop(.76,'#354762');
+    relief.addColorStop(.86,'#fff');
+    relief.addColorStop(1,'rgba(226,237,255,0)');
+    lunar.fillStyle = relief;
+    lunar.globalAlpha = shade;
+    lunar.fillRect(x-r,y-r,2*r,2*r);
+  }
   for (const [x,y,r] of [[121,129,53],[166,82,21],[358,137,37],[408,100,14],
     [295,408,61],[219,443,19],[109,360,25],[418,338,32],[77,179,13]]) {
-    lunar.beginPath();
-    lunar.arc(x,y,r,0,2*Math.PI);
-    lunar.fillStyle = 'rgba(58,85,130,.14)';
-    lunar.fill();
+    crater(x,y,r,.34);
+    for (let i=0;i<16;i++) {
+      const angle = lunarNoise()*Math.PI*2, distance = r*(.92+lunarNoise()*.8);
+      crater(x+distance*Math.cos(angle),y+distance*Math.sin(angle),2+lunarNoise()*6,.22);
+    }
   }
-  lunar.font = '900 126px Arial, sans-serif';
-  lunar.textAlign = 'center';
-  lunar.textBaseline = 'middle';
-  lunar.fillStyle = '#12203a';
-  lunar.fillText('ты гей',256,262,434);
+  for (let i=0;i<760;i++) {
+    crater(lunarNoise()*512,lunarNoise()*512,1.3+Math.pow(lunarNoise(),4)*9,.12+.28*lunarNoise());
+  }
+
+  // Irregular pits trace each stroke, using the same rim and shadow as nearby impacts.
+  lunar.translate(191,301);
+  lunar.scale(.81,.81);
+  lunar.rotate(-.14);
+  const chains = [
+    [[-96,-15],[-68,-15]], [[-82,-15],[-82,15]],
+    [[-59,-15],[-59,15],[-45,15],[-41,10],[-42,4],[-46,0],[-59,0]], [[-33,-15],[-33,15]],
+    [[-9,15],[-9,-15],[10,-15]],
+    [[40,-15],[20,-15],[20,15],[40,15]], [[20,0],[36,0]],
+    [[51,-15],[51,15],[74,-15],[74,15]], [[56,-25],[61,-22],[68,-25]],
+  ];
+  for (const chain of chains) {
+    for (let i=1;i<chain.length;i++) {
+      const [x,y] = chain[i-1], dx = chain[i][0]-x, dy = chain[i][1]-y;
+      const steps = Math.ceil(Math.hypot(dx,dy)/5.5);
+      for (let j=i===1 ? 0 : 1;j<=steps;j++) {
+        crater(x+dx*j/steps+lunarNoise()*2-1,y+dy*j/steps+lunarNoise()*2-1,
+          4.1+lunarNoise()*1.7,.39+.23*lunarNoise());
+      }
+    }
+  }
+  for (let i=0;i<115;i++) {
+    crater(lunarNoise()*248-130,lunarNoise()*88-44,1.5+4*lunarNoise(),.13+.2*lunarNoise());
+  }
   const moonMap = new T.CanvasTexture(lunarCanvas);
   moonMap.colorSpace = T.SRGBColorSpace;
   const sky = new T.Mesh(
