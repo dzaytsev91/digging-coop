@@ -419,8 +419,13 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
           }
         }
         const joinedAt = performance.now();
-        if (room.dayStartedAt === null ||
-            (room.emptySince !== null && (message.resumeClock === false || joinedAt-room.emptySince >= roomClockIdleMs))) {
+        if (room.pendingNight) {
+          room.dayStartedAt = joinedAt-room.pendingNight;
+          room.nightUntil = joinedAt+135000;
+          delete room.pendingNight;
+        } else if (room.dayStartedAt === null ||
+            (joinedAt >= (room.nightUntil ?? 0) && room.emptySince !== null &&
+              (message.resumeClock === false || joinedAt-room.emptySince >= roomClockIdleMs))) {
           room.dayStartedAt = joinedAt;
         }
         room.emptySince = null;

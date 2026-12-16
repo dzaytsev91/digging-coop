@@ -1,6 +1,7 @@
 'use strict';
 
 const net = require('node:net');
+const nightStart = 405000; // 21:00, 45 seconds into the three-minute night
 const fs = require('node:fs');
 
 function socketPath(file) {
@@ -87,6 +88,15 @@ function watchEdits(db,rooms,saveRoom,push,file,pollMs) {
     WHERE id=? AND status='pending'`);
   function apply(edit) {
     const room = rooms.get(edit.room);
+    if (room && edit.player==='@room' && edit.field==='night' && edit.operation==='set') {
+      const now = performance.now();
+      const elapsed = room.dayStartedAt === null ? 0 : Math.round(now-room.dayStartedAt);
+      if (!finish.run('applied',elapsed,nightStart,null,edit.id).changes) return;
+      room.pendingNight = nightStart;
+      // Clients take their clock from the join snapshot and automatically resume.
+      for (const member of room.players.values()) member.socket?.close(1012,'Room clock updated');
+      return;
+    }
     const player = room && [...room.players.values()].find(p=>p.id===edit.player);
     const previous = player?.state;
     const {next,before,after,error} = player ? corrected(previous,edit) : {error:'Комната или игрок не найдены'};
@@ -143,6 +153,12 @@ async function main([command,room,player,field,value,...rest]) {
   const {DatabaseSync} = require('node:sqlite');
   const file = (process.env.COOP_DATA_FILE || '').replace(/\.json$/,'.sqlite');
   if (!file || !require('node:fs').existsSync(file)) throw Error('Укажите существующую базу в COOP_DATA_FILE');
+  if (command==='night' && room && !player) {
+    command='set';
+    player='@room';
+    field='night';
+    value=String(nightStart);
+  }
   const write = command==='add' || command==='set';
   const db = new DatabaseSync(file,{readOnly:!write});
   try {
@@ -151,7 +167,7 @@ async function main([command,room,player,field,value,...rest]) {
     if (command==='players' && room) return db.prepare('SELECT * FROM player_state WHERE room=?').all(room);
     if (command==='history' && room) return db.prepare('SELECT * FROM state_edits WHERE room=? ORDER BY id DESC LIMIT 25').all(room);
     if (!write || !room || !player || !field || !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || rest.length)
-      throw Error('rooms | players ROOM | history ROOM | add|set ROOM PLAYER FIELD NUMBER');
+      throw Error('rooms | players ROOM | history ROOM | night ROOM | add|set ROOM PLAYER FIELD NUMBER');
     const {lastInsertRowid:id} = db.prepare('INSERT INTO state_edits(room,player,operation,field,amount) VALUES(?,?,?,?,?)')
       .run(room,player,command,field,Number(value));
     const query = db.prepare('SELECT * FROM state_edits WHERE id=?');

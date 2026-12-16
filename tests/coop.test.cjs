@@ -597,3 +597,40 @@ test('the server rejects skipped upgrades and saves sequential purchases at zero
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('night command advances just the selected room through a normal night', async () => {
+  const directory = await mkdtemp(join(tmpdir(),'clock-'))
+  const dataFile = join(directory,'rooms.sqlite')
+  const server = createCoopServer({dataFile})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const host = '127.0.0.1:'+server.address().port
+  const clients = []
+  async function enter(room,token) {
+    const c = connect('ws://'+host+'/ws','http://'+host)
+    clients.push(c)
+    await c.open
+    if (!room) {
+      c.send({type:'create'})
+      room = (await c.next('created')).id
+    }
+    c.send({type:'join',room,token,resumeClock:false})
+    return {room,c,...await c.next('joined')}
+  }
+  try {
+    const a=await enter(), b=await enter()
+    const run = require('node:util').promisify(require('node:child_process').execFile)
+    await run(process.execPath,[require.resolve('../state-admin.cjs'),'night',a.room],
+      {env:{...process.env,COOP_DATA_FILE:dataFile},timeout:3000})
+    const after=await enter(a.room,a.token)
+    const sky=require('../daylight.js').atElapsed(after.snapshot.dayElapsedMs)
+    assert.equal(sky.minuteOfDay,21*60)
+    assert.ok(sky.moon>0)
+    assert.equal(after.player.id,a.player.id)
+    b.c.send({type:'syncDigs',actions:[]})
+    assert.ok((await b.c.next('synced')).snapshot.dayElapsedMs<5000)
+  } finally {
+    clients.forEach(c=>c.socket.terminate())
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
