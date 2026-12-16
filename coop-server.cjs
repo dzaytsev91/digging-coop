@@ -261,7 +261,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     switch (action.type) {
       case 'sell': changed = rules.exchange(state)>0; break;
       case 'sell-treasures': changed = rules.exchangeTreasures(state)>0; break;
-      case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item); break;
+      case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item,action.targetLevel); break;
       case 'buy-dynamite': changed = rules.buyDynamite(state); break;
       case 'buy-lamp': changed = rules.buyLamp(state); break;
       case 'recharge': changed = rules.recharge(state,true); break;
@@ -480,8 +480,10 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
   },Math.min(250,idleMs)).unref();
   server.on('close',() => {edits?.();clearInterval(updates);clearInterval(heartbeat);hub.close();});
   server.shutdown = async () => {
+    // Disconnect handlers mark rooms dirty. Let them finish before the final SQLite flush.
+    const disconnected = new Promise(resolve => hub.once('close',resolve));
     for (const socket of hub.clients) socket.terminate();
-    await new Promise(resolve => server.close(resolve));
+    await Promise.all([disconnected,new Promise(resolve => server.close(resolve))]);
     try { flush(); } finally { database?.close(); }
   };
   return server;

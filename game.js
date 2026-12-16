@@ -405,11 +405,13 @@
     return player.y >= -0.20 && player.y <= 1.0 && shopDistance() <= 1.55 && player.x <= rules.shop.x - 0.3;
   }
 
+  const selectedLevels = new Map();
   function openStation() {
     if (!stationInReach()) {
       notify('Подойди к стойке «Снабжение» рядом с раскопками');
       return;
     }
+    selectedLevels.clear();
     drawShop();
     show('shop');
   }
@@ -487,28 +489,39 @@
       const info = document.createElement('small');
       const button = document.createElement('button');
       const level = state.levels[item];
-      const price = upgrade.costs[level];
-      const next = upgrade.values[level + 1];
-      name.textContent = upgrade.name;
-      const levelText = upgrade.values[level].toLocaleString('ru') +
-        (next === undefined ? '' : ' → ' + next.toLocaleString('ru')) + ' ' + upgrade.unit;
-      const currentFuel = (rules.jetpackStats(state).seconds / rules.jetpackBurnRate).toLocaleString('ru', { maximumFractionDigits: 1 });
-      const nextFuel = item === 'jetpack' && next !== undefined
-        ? ' → ' + (rules.jetpackStats(state, level + 1).seconds / rules.jetpackBurnRate).toLocaleString('ru', { maximumFractionDigits: 1 }) : '';
-      info.textContent = item === 'jetpack'
-        ? 'Уровень ' + level + '/' + upgrade.costs.length + ' · ' + levelText + ' · Полёт до ' + currentFuel + nextFuel + ' с'
-        : levelText;
+      const max = upgrade.costs.length;
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', 'Уровень · ' + upgrade.name);
+      for (let n=level+1;n<=max;n++) select.add(new Option('Ур. ' + n, n));
+      select.hidden = level === max;
+      select.value = String(Math.max(level+1,selectedLevels.get(item) ?? 0));
+      name.textContent = upgrade.name + ' · ' + level + '/' + max;
       button.type = 'button';
       button.className = 'secondary';
-      const depthNeeded = rules.upgradeDepths[level];
-      const locked = price !== undefined && state.record < depthNeeded;
-      button.disabled = price === undefined || state.credits < price || locked;
-      button.textContent = price === undefined ? 'Максимум' : locked ? 'С ' + depthNeeded + ' м' : price + ' ₽';
-      if (locked) info.textContent += ' · Цена ' + price + ' ₽';
-      button.setAttribute('aria-label', (item === 'jetpack' && !level ? 'Купить: ' : 'Улучшить: ') + upgrade.name + ', ' + button.textContent);
+      function preview() {
+        const target = Number(select.value);
+        const price = rules.upgradePrice(state,item,target);
+        const range = value => value(level) + (price === null ? '' : ' → ' + value(target));
+        info.textContent = range(n => upgrade.values[n].toLocaleString('ru')) + ' ' + upgrade.unit;
+        if (item === 'jetpack') {
+          const duration = n => (rules.jetpackStats(state,n).seconds / rules.jetpackBurnRate)
+            .toLocaleString('ru', { maximumFractionDigits: 1 });
+          info.textContent += ' · Полёт ' + range(duration) + ' с';
+        }
+        button.disabled = price === null || state.credits < price;
+        button.textContent = price === null ? 'Максимум' : price.toLocaleString('ru') + ' ₽';
+        button.setAttribute('aria-label', upgrade.name + (price === null ? '' : ', до уровня ' + target) + ', ' + button.textContent);
+      }
+      select.addEventListener('change', () => {
+        selectedLevels.set(item,Number(select.value));
+        preview();
+      });
+      preview();
       button.addEventListener('click', async () => {
         button.disabled = true;
-        if (!await purchase('buy', () => rules.buy(state, item), { item })) {
+        select.disabled = true;
+        const targetLevel = Number(select.value);
+        if (!await purchase('buy', () => rules.buy(state,item,targetLevel), {item,targetLevel})) {
           drawShop();
           return;
         }
@@ -517,7 +530,10 @@
         ui['close-shop'].focus({ preventScroll: true });
       });
       text.append(name, info);
-      row.append(text, button);
+      const controls = document.createElement('div');
+      controls.className = 'upgrade-controls';
+      controls.append(select,button);
+      row.append(text,controls);
       return row;
     }));
     ui['buy-lamp'].textContent = 'Купить за ' + rules.lampPrice + ' ₽';

@@ -54,7 +54,7 @@ test('the first shovel strike takes one second and each paid upgrade reduces it'
   assert.equal(game.shovelTime(state), 1)
   assert.equal(game.buy(state, 'speed'), false)
   state.record = 108
-  for (const seconds of [0.79, 0.62, 0.49, 0.4, 0.33]) {
+  for (const seconds of [0.94, 0.88, 0.82, 0.74, 0.65]) {
     state.credits = game.upgrades.speed.costs[state.levels.speed]
     assert.equal(game.buy(state, 'speed'), true)
     assert.equal(game.shovelTime(state), seconds)

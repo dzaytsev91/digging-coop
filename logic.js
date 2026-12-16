@@ -20,19 +20,18 @@ const Excavation = (() => {
   const flight = [
     { thrust: 0, speed: 0, seconds: 0 },
     { thrust: 24, speed: 2.45, seconds: 2.8 },
-    { thrust: 30, speed: 4.2, seconds: 4.8 },
-    { thrust: 39, speed: 6.8, seconds: 7.5 },
-    { thrust: 43, speed: 7.6, seconds: 8.6 },
-    { thrust: 48, speed: 8.4, seconds: 10 },
+    { thrust: 27, speed: 3.25, seconds: 4.8 },
+    { thrust: 31, speed: 4.15, seconds: 7.5 },
+    { thrust: 36, speed: 5.35, seconds: 8.6 },
+    { thrust: 43, speed: 7, seconds: 10 },
   ].map(level => level.thrust ? {...level,thrust:gravity + (level.thrust-gravity) * 0.7} : level);
   const legacyCargo = ['copper', 'amethyst', 'opal'];
-  const upgradeDepths = [0, 10, 20, 30, 40];
   const upgrades = {
-    jetpack: { name: 'Реактивный ранец', costs: [64, 250, 780, 2350, 5200], values: flight.map(level => level.speed), unit: 'м/с' },
-    speed: { name: 'Скорость лопаты', costs: [56, 205, 630, 1950, 4550], values: [1, 0.79, 0.62, 0.49, 0.4, 0.33], unit: 'с/взмах' },
-    radius: { name: 'Радиус лопаты', costs: [72, 270, 825, 2500, 5600], values: [0.37, 0.54, 0.72, 0.91, 1.12, 1.38], unit: 'м' },
-    battery: { name: 'Аккумулятор', costs: [60, 220, 695, 2150, 4900], values: [48, 65, 85, 110, 145, 190], unit: 'ед. заряда' },
-    bag: { name: 'Рюкзак', costs: [52, 180, 555, 1650, 3950], values: [8, 12, 17, 24, 33, 45], unit: 'мест' },
+    jetpack: { name: 'Реактивный ранец', costs: [80, 320, 1000, 2900, 6400], values: flight.map(level => level.speed), unit: 'м/с' },
+    speed: { name: 'Скорость лопаты', costs: [72, 260, 800, 2400, 5600], values: [1, 0.94, 0.88, 0.82, 0.74, 0.65], unit: 'с/взмах' },
+    radius: { name: 'Радиус лопаты', costs: [96, 350, 1050, 3100, 6900], values: [0.37, 0.42, 0.47, 0.52, 0.57, 0.75], unit: 'м' },
+    battery: { name: 'Аккумулятор', costs: [72, 280, 880, 2700, 6100], values: [48, 65, 85, 110, 145, 190], unit: 'ед. заряда' },
+    bag: { name: 'Рюкзак', costs: [64, 230, 700, 2100, 4900], values: [8, 12, 17, 24, 33, 45], unit: 'мест' },
   };
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
@@ -354,12 +353,19 @@ const Excavation = (() => {
     return true;
   }
 
-  function buy(state, item) {
-    if (!Object.hasOwn(upgrades, item)) return false;
-    const cost = upgrades[item].costs[state.levels[item]];
-    if (cost === undefined || state.credits < cost || state.record < upgradeDepths[state.levels[item]]) return false;
+  function upgradePrice(state, item, target) {
+    if (!Object.hasOwn(upgrades,item)) return null;
+    const current = state.levels[item];
+    const {costs} = upgrades[item];
+    if (!Number.isInteger(target) || target <= current || target > costs.length) return null;
+    return costs.slice(current,target).reduce((sum,cost) => sum + cost,0);
+  }
+
+  function buy(state, item, target = state.levels[item] + 1) {
+    const cost = upgradePrice(state,item,target);
+    if (cost === null || state.credits < cost) return false;
     state.credits -= cost;
-    state.levels[item]++;
+    state.levels[item] = target;
     if (item === 'jetpack') state.fuel = jetpackStats(state).seconds;
     return true;
   }
@@ -456,8 +462,8 @@ const Excavation = (() => {
     return state;
   }
 
-  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue,
-    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, upgradePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
 if (typeof module !== 'undefined') module.exports = Excavation;

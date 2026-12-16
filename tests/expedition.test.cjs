@@ -23,7 +23,7 @@ test('credits buy placeable lamps and a wider shovel', () => {
   assert.equal(game.mountLamp(state, { x: 0.5, y: -0.15, z: 0.5 }), false)
   assert.equal(game.buy(state, 'radius'), true)
   game.excavate(state, { point: { ...point, x: 1.5 }, direction })
-  assert.ok(state.terrain.cuts[1].radius > starting * 1.35)
+  assert.ok(state.terrain.cuts[1].radius > starting && state.terrain.cuts[1].radius < starting * 1.15)
   const reopened = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
   assert.equal(reopened.placedLamps.length, 1)
   assert.equal(reopened.lamps, 0)

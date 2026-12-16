@@ -556,3 +556,43 @@ test('admin CLI wakes the server even when the fallback poll is delayed', async 
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('the shop prices a level jump on the server and saves it at zero depth', async () => {
+  const rules = require('../logic.js')
+  const directory = await mkdtemp(join(tmpdir(),'shop-'))
+  const dataFile = join(directory,'rooms.json')
+  const id = 'a'.repeat(20), token = 'b'.repeat(40)
+  const pose = {...rules.spawn,x:3,z:2.1}
+  const account = rules.createGame(5)
+  const price = rules.upgradePrice(account,'speed',3)
+  account.credits = price
+  const members = [[token,{id:'miner',name:'Miner',pose,state:rules.serialize(account)}]]
+  await writeFile(dataFile,JSON.stringify([[id,{shared:{version:7,seed:5},members}]]))
+  let server, client
+  async function start() {
+    server = createCoopServer({dataFile})
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+    const host = '127.0.0.1:'+server.address().port
+    client = connect('ws://'+host+'/ws','http://'+host)
+    await client.open
+    client.send({type:'join',room:id,token})
+    return (await client.next('joined')).player
+  }
+  try {
+    assert.equal((await start()).record,0)
+    for (const targetLevel of [5,3]) {
+      client.send({type:'action',id:targetLevel,action:{type:'buy',item:'speed',targetLevel,pose,price:1}})
+      const {player} = await client.next('result')
+      assert.equal(player.levels.speed,targetLevel===5 ? 0 : 3)
+      assert.equal(player.credits,targetLevel===5 ? price : 0)
+    }
+    await server.shutdown()
+    const saved = await start()
+    assert.equal(saved.levels.speed,3)
+    assert.equal(saved.credits,0)
+  } finally {
+    client?.socket.terminate()
+    await server?.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
