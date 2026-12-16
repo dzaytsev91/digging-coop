@@ -1,6 +1,24 @@
 'use strict';
 
-const rules = require('./logic.js');
+const net = require('node:net');
+const fs = require('node:fs');
+
+function socketPath(file) {
+  const path = fs.realpathSync(file.replace(/\.json$/,'.sqlite'));
+  // Linux abstract sockets disappear even if the container is killed.
+  if (process.platform==='linux') return '\0depth-'+require('node:crypto').createHash('sha256').update(path).digest('hex');
+  return path+'.sock';
+}
+
+// Connecting only wakes the queue. The client always reads the committed result from SQLite.
+function wake(file) {
+  return new Promise(resolve=>{
+    const socket = net.createConnection(socketPath(file));
+    socket.setTimeout(500,()=>socket.destroy());
+    socket.on('error',()=>socket.destroy());
+    socket.on('close',()=>resolve());
+  });
+}
 
 // These views intentionally omit session keys, private messages and replay receipts.
 const schema = `
@@ -32,6 +50,7 @@ const schema = `
 `;
 
 function corrected(state, {field,operation,amount}) {
+  const rules = require('./logic.js');
   const limits = {credits:1000000, debt:Number.MAX_SAFE_INTEGER, health:100,
     charge:rules.capacity(state,'battery'), lamps:125000, dynamite:1000000};
   const next = {...state};
@@ -60,7 +79,7 @@ function corrected(state, {field,operation,amount}) {
   return {next,before,after};
 }
 
-function watchEdits(db,rooms,saveRoom,push) {
+function watchEdits(db,rooms,saveRoom,push,file,pollMs) {
   db.exec(schema);
   const pending = db.prepare("SELECT * FROM state_edits WHERE status='pending' ORDER BY id LIMIT 1");
   const finish = db.prepare(`UPDATE state_edits SET status=?,old_value=?,new_value=?,error=?,finished_at=CURRENT_TIMESTAMP
@@ -89,7 +108,7 @@ function watchEdits(db,rooms,saveRoom,push) {
     }
     if (next) push(player,edit.field);
   }
-  return setInterval(()=>{
+  function drain() {
     try {
       for (let i=0;i<8;i++) {
         const edit = pending.get();
@@ -99,7 +118,24 @@ function watchEdits(db,rooms,saveRoom,push) {
     } catch (err) {
       if (err.errcode !== 5) console.error('Could not apply state edit:',err.message);
     }
-  },200).unref();
+  }
+  const timer = setInterval(drain,pollMs).unref();
+  const path = socketPath(file);
+  let stopped = false;
+  const listener = net.createServer(socket=>{
+    socket.on('error',()=>socket.destroy());
+    if (!stopped) drain();
+    socket.end();
+  });
+  listener.on('error',err=>console.warn('Admin queue using polling:',err.message));
+  listener.listen(path,()=>{
+    if (!stopped && process.platform!=='linux') fs.chmodSync(path,0o600);
+  }).unref();
+  return ()=>{
+    stopped = true;
+    clearInterval(timer);
+    listener.close();
+  };
 }
 
 async function main([command,room,player,field,value,...rest]) {
@@ -118,8 +154,9 @@ async function main([command,room,player,field,value,...rest]) {
     const {lastInsertRowid:id} = db.prepare('INSERT INTO state_edits(room,player,operation,field,amount) VALUES(?,?,?,?,?)')
       .run(room,player,command,field,Number(value));
     const query = db.prepare('SELECT * FROM state_edits WHERE id=?');
+    await wake(file);
     for (let i=0;i<60;i++) {
-      await new Promise(resolve=>setTimeout(resolve,100));
+      if (i) await new Promise(resolve=>setTimeout(resolve,100));
       const row = query.get(id);
       if (row.status==='rejected') throw Error('#'+id+' '+row.error);
       if (row.status==='applied') return row;

@@ -51,7 +51,7 @@ function aim(terrain, pose, range, depositId) {
   return ground ? {point:ground.point,direction} : null;
 }
 
-function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {}) {
+function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editPollMs = 200} = {}) {
   const rooms = new Map();
   const chatLimit = 50;
   const dirtyRooms = new Set();
@@ -108,7 +108,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
 
   const edits = database && require('./state-admin.cjs').watchEdits(database,rooms,saveRoom,(player,field)=>{
     send(player.socket,{type:'account',field,player:playerState(player)});
-  });
+  },dataFile,editPollMs);
 
   function flush() {
     clearTimeout(saveTimer);
@@ -497,7 +497,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000} = {})
       if (now-socket.lastActivity >= idleMs) socket.terminate();
     }
   },Math.min(250,idleMs)).unref();
-  server.on('close',() => {clearInterval(edits);clearInterval(updates);clearInterval(heartbeat);hub.close();});
+  server.on('close',() => {edits?.();clearInterval(updates);clearInterval(heartbeat);hub.close();});
   server.shutdown = async () => {
     for (const socket of hub.clients) socket.terminate();
     await new Promise(resolve => server.close(resolve));

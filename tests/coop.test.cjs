@@ -539,3 +539,28 @@ test('private SQLite edits update the live player once, survive restart and neve
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('admin CLI wakes the server even when the fallback poll is delayed', async () => {
+  const directory = await mkdtemp(join(tmpdir(),'edit-'))
+  const dataFile = join(directory,'rooms.sqlite')
+  const server = createCoopServer({dataFile,editPollMs:60000})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const host = '127.0.0.1:'+server.address().port
+  const client = connect('ws://'+host+'/ws','http://'+host)
+  try {
+    await client.open
+    client.send({type:'create'})
+    const {id} = await client.next('created')
+    client.send({type:'join',room:id})
+    const {player} = await client.next('joined')
+    const run = require('node:util').promisify(require('node:child_process').execFile)
+    const {stdout} = await run(process.execPath,[require.resolve('../state-admin.cjs'),'add',id,player.id,'credits','42'],
+      {env:{...process.env,COOP_DATA_FILE:dataFile},timeout:3000})
+    assert.equal(JSON.parse(stdout).new_value,42)
+    assert.equal((await client.next('account')).player.credits,42)
+  } finally {
+    client.socket.terminate()
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
