@@ -503,12 +503,13 @@
     }));
 
     const full = state.charge === rules.capacity(state, 'battery');
-    const emergency = state.charge === 0 && state.credits < rules.rechargePrice;
+    const chargePrice = rules.rechargePrice(state);
+    const emergency = state.charge === 0 && state.credits < chargePrice;
     ui['shop-charge'].textContent = 'Заряд ' + state.charge + '/' + rules.capacity(state, 'battery') +
       (emergency ? ' · остаток спишется из выручки' : '');
-    ui.recharge.disabled = full || (state.credits < rules.rechargePrice && !emergency);
-    ui.recharge.textContent = full ? 'Полный заряд' : emergency ? 'В долг · ' + rules.rechargePrice + ' ₽' :
-      'Зарядить за ' + rules.rechargePrice + ' ₽';
+    ui.recharge.disabled = full || (state.credits < chargePrice && !emergency);
+    ui.recharge.textContent = full ? 'Полный заряд' : emergency ? 'В долг · ' + chargePrice + ' ₽' :
+      'Зарядить за ' + chargePrice + ' ₽';
     ui.upgrades.replaceChildren(...Object.entries(rules.upgrades).map(([item, upgrade]) => {
       const row = document.createElement('div');
       row.className = 'upgrade';
@@ -525,6 +526,7 @@
       button.className = 'secondary';
       const range = value => value(level) + (price === undefined ? '' : ' → ' + value(targetLevel));
       info.textContent = range(n => upgrade.values[n].toLocaleString('ru')) + ' ' + upgrade.unit;
+      if (item === 'battery') info.textContent += ' · Зарядка ' + range(n => rules.rechargePrice(state,n)) + ' ₽';
       if (item === 'jetpack') {
         const duration = n => (rules.jetpackStats(state,n).seconds / rules.jetpackBurnRate)
           .toLocaleString('ru', { maximumFractionDigits: 1 });

@@ -20,7 +20,7 @@ test('resources can be exchanged for a working battery upgrade', () => {
   state.charge = 0
   const point = { x: 0, y: 0, z: 0 }
   assert.equal(excavate(state, { point, direction: down }).status, 'charge')
-  state.credits += rechargePrice
+  state.credits += rechargePrice(state)
   recharge(state)
   assert.equal(state.charge, upgrades.battery.values[1])
 })

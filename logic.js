@@ -12,7 +12,7 @@ const Excavation = (() => {
   ];
   const formerCapsules = [{ x: 0, depth: 5, z: 0 }, { x: 2, depth: 14, z: -2 }, { x: -3, depth: 25, z: 2 }];
   const lampPrice = 8;
-  const rechargePrice = 8;
+  const baseRechargePrice = 8;
   const spawn = { x: 0.5, y: 0.14, z: 4.7, yaw: 0, pitch: -0.385, vy: 0 };
   const shop = { x: 4.9, z: 2.1, counterX: 3.75, counterZ: 2.1 };
   const gravity = 16;
@@ -347,12 +347,18 @@ const Excavation = (() => {
     state.position = {...spawn};
   }
 
+  function rechargePrice(state, level = state.levels.battery) {
+    const capacities = upgrades.battery.values;
+    return Math.round(baseRechargePrice * capacities[level] / capacities[0]);
+  }
+
   function recharge(state, allowDebt = false) {
     const limit = capacity(state, 'battery');
     if (state.charge >= limit) return false;
-    const shortfall = Math.max(0, rechargePrice - state.credits);
+    const price = rechargePrice(state);
+    const shortfall = Math.max(0, price - state.credits);
     if (shortfall && (!allowDebt || state.charge !== 0)) return false;
-    state.credits -= rechargePrice - shortfall;
+    state.credits -= price - shortfall;
     state.debt += shortfall;
     state.charge = limit;
     return true;
