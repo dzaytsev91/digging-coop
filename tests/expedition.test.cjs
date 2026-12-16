@@ -16,7 +16,7 @@ test('credits buy placeable lamps and a wider shovel', () => {
   const starting = state.terrain.cuts[0].radius
   assert.ok(starting < 0.5)
   assert.equal(game.buyLamp(state), false)
-  state.cargo[game.minerals.findIndex(mineral => mineral.key === 'gold')] = 2
+  state.cargo[game.minerals.findIndex(mineral => mineral.key === 'gold')] = 3
   game.exchange(state)
   assert.equal(game.buyLamp(state), true)
   assert.equal(game.mountLamp(state, { x: 0.5, y: -0.15, z: 0.5 }), true)

@@ -2,31 +2,34 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const game = require('../logic.js')
 
-test('ordinary minerals dominate their usual depth bands, with occasional deeper ores', () => {
-  const { terrain } = game.createGame(17)
-  const expected = [
-    [0, 10, ['stone']],
-    [10, 30, ['stone', 'coal']],
-    [30, 50, ['coal', 'copper']],
-    [50, 70, ['coal', 'copper', 'iron']],
-    [70, 80, ['copper', 'iron', 'silver']],
-    [80, 88, ['iron', 'silver', 'gold']],
-    [88, 96, ['silver', 'gold', 'platinum']],
-    [96, 104, ['gold', 'platinum', 'ruby']],
-    [104, 108, ['platinum', 'ruby', 'opal', 'amethyst']],
-    [108, 112, ['ruby', 'sapphire', 'emerald', 'diamond']],
-  ]
-  for (const [minimum, maximum, keys] of expected) {
-    for (let depth = minimum; depth < maximum; depth++) {
-      const deposits = terrain.nearby({ xMin: -11, xMax: 11, yMin: -depth - 0.99, yMax: -depth, zMin: -11, zMax: 11 })
-        .filter(deposit => deposit.mineral !== undefined)
-      const actual = deposits.map(deposit => game.minerals[deposit.mineral].key)
-      assert.ok(keys.every(key => actual.includes(key)), 'Missing ordinary minerals at ' + depth + ' m')
-      assert.ok(actual.filter(key => keys.includes(key)).length > actual.length * .90)
-      assert.ok(actual.every(key => keys.includes(key) || expected.some(([start,,deeper]) =>
-        start > depth && deeper.includes(key))))
+test('sale values preserve relative prices for shared ores and reward late gems', () => {
+  const values = Object.fromEntries(game.minerals.map(m=>[m.key,m.value]))
+  assert.deepEqual(['stone','coal','iron','copper','silver','gold','platinum','diamond'].map(k=>values[k]),
+    [1,2,5,10,20,50,100,250])
+  const gems = ['platinum','ruby','opal','amethyst','sapphire','emerald','diamond'].map(k=>values[k])
+  assert.ok(gems.every((price,i)=>!i || price>gems[i-1]))
+})
+
+test('ordinary ores follow depth bands and deeper soil pays more per volume', () => {
+  const depths = [0,3,9,10,20,30,40,50,60,70,80,90,96,104,108]
+  const totals = [0,0,0,0]
+  for (const depth of depths) {
+    const band = game.bandAtDepth(depth)
+    assert.equal(band.depth,depth)
+    assert.equal(band.weights.length,band.ores.length)
+    assert.equal(band.weights.reduce((a,b)=>a+b),100)
+  }
+  for (let seed=1;seed<=12;seed++) {
+    const {terrain} = game.createGame(seed)
+    for (const ore of terrain.nearby({xMin:-11,xMax:12,yMin:-111.99,yMax:0,zMin:-11,zMax:12})) {
+      if (ore.mineral===undefined) continue
+      const d = Math.floor(-ore.y)
+      assert.ok(game.bandAtDepth(d).ores.includes(ore.mineral) ||
+        depths.some(start=>start>d && game.bandAtDepth(start).ores.includes(ore.mineral)))
+      totals[Math.floor(d/28)] += game.minerals[ore.mineral].value
     }
   }
+  assert.ok(totals.every((v,i)=>!i || v>totals[i-1]),totals.join(','))
 })
 
 test('shallow coal and gold are rare, while coal dominates the 10–20 m layer', () => {

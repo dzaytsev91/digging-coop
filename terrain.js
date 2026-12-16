@@ -104,19 +104,19 @@ const Soil = (() => {
   }
 
   const minerals = [
-    { key: 'stone', name: 'Камень', value: 4, color: '#b7b1a3', dark: '#635f5b' },
-    { key: 'coal', name: 'Уголь', value: 7, color: '#665f70', dark: '#25232e' },
-    { key: 'copper', name: 'Медь', value: 12, color: '#ffac76', dark: '#874d3b', patina: '#579886' },
-    { key: 'iron', name: 'Железо', value: 20, color: '#b28a79', dark: '#614450' },
-    { key: 'silver', name: 'Серебро', value: 32, color: '#e1ebff', dark: '#7185a6' },
-    { key: 'gold', name: 'Золото', value: 54, color: '#ffce55', dark: '#9e621f' },
-    { key: 'platinum', name: 'Платина', value: 82, color: '#d3e2d7', dark: '#55756c' },
-    { key: 'ruby', name: 'Рубин', value: 115, color: '#f55278', dark: '#802240' },
+    { key: 'stone', name: 'Камень', value: 1, color: '#b7b1a3', dark: '#635f5b' },
+    { key: 'coal', name: 'Уголь', value: 2, color: '#665f70', dark: '#25232e' },
+    { key: 'copper', name: 'Медь', value: 10, color: '#ffac76', dark: '#874d3b', patina: '#579886' },
+    { key: 'iron', name: 'Железо', value: 5, color: '#b28a79', dark: '#614450' },
+    { key: 'silver', name: 'Серебро', value: 20, color: '#e1ebff', dark: '#7185a6' },
+    { key: 'gold', name: 'Золото', value: 50, color: '#ffce55', dark: '#9e621f' },
+    { key: 'platinum', name: 'Платина', value: 100, color: '#d3e2d7', dark: '#55756c' },
+    { key: 'ruby', name: 'Рубин', value: 120, color: '#f55278', dark: '#802240' },
     { key: 'opal', name: 'Опал', value: 140, color: '#96f6f1', dark: '#4895a7', patina: '#da9cd4' },
-    { key: 'amethyst', name: 'Аметист', value: 164, color: '#bd8bfc', dark: '#673894' },
-    { key: 'sapphire', name: 'Сапфир', value: 188, color: '#688bff', dark: '#313b99' },
-    { key: 'emerald', name: 'Изумруд', value: 224, color: '#6be198', dark: '#256957' },
-    { key: 'diamond', name: 'Алмаз', value: 300, color: '#bfeffb', dark: '#6485a9' },
+    { key: 'amethyst', name: 'Аметист', value: 160, color: '#bd8bfc', dark: '#673894' },
+    { key: 'sapphire', name: 'Сапфир', value: 185, color: '#688bff', dark: '#313b99' },
+    { key: 'emerald', name: 'Изумруд', value: 215, color: '#6be198', dark: '#256957' },
+    { key: 'diamond', name: 'Алмаз', value: 250, color: '#bfeffb', dark: '#6485a9' },
   ];
 
   const treasureKinds = [
@@ -140,18 +140,34 @@ const Soil = (() => {
     [8,4], [11,5], [20,10], [28,7], [33,11], [40,8], [49,12], [60,9], [73,13], [85,6], [98,4],
   ];
 
+  // Keep the original inventory indices (copper 2, iron 3). Weights are percentages
+  // of ordinary deposits, after rolling for an occasional out-of-layer find.
   const bands = [
-    { depth: 0, ores: [0] },
-    { depth: 10, ores: [0, 1] },
-    { depth: 30, ores: [1, 2] },
-    { depth: 50, ores: [1, 2, 3] },
-    { depth: 70, ores: [2, 3, 4] },
-    { depth: 80, ores: [3, 4, 5] },
-    { depth: 88, ores: [4, 5, 6] },
-    { depth: 96, ores: [5, 6, 7] },
-    { depth: 104, ores: [6, 7, 8, 9] },
-    { depth: 108, ores: [7, 10, 11, 12] },
+    { depth: 0, ores: [0], weights: [100] },
+    { depth: 3, ores: [0,3], weights: [82,18] },
+    { depth: 9, ores: [0,3,2], weights: [60,35,5] },
+    { depth: 10, ores: [0,1,3,2], weights: [4,80,10,6] },
+    { depth: 20, ores: [0,1,3,2,4], weights: [2,47,27,18,6] },
+    { depth: 30, ores: [3,2,4,5], weights: [52,34,10,4] },
+    { depth: 40, ores: [3,2,4,5], weights: [29,36,26,9] },
+    { depth: 50, ores: [2,4,5,6], weights: [39,44,13,4] },
+    { depth: 60, ores: [2,4,5,6], weights: [20,38,33,9] },
+    { depth: 70, ores: [4,5,6,12], weights: [35,42,20,3] },
+    { depth: 80, ores: [4,5,6,12], weights: [16,37,39,8] },
+    { depth: 90, ores: [5,6,7,12], weights: [29,44,12,15] },
+    { depth: 96, ores: [6,7,8,12], weights: [40,25,15,20] },
+    { depth: 104, ores: [7,8,9,12], weights: [30,24,23,23] },
+    { depth: 108, ores: [7,10,11,12], weights: [18,24,25,33] },
   ];
+
+  function ordinaryMineral(band, roll) {
+    let remaining = roll * 100;
+    for (let i=0;i<band.weights.length;i++) {
+      remaining -= band.weights[i];
+      if (remaining < 0) return band.ores[i];
+    }
+    return band.ores.at(-1);
+  }
 
   // Chances per mineral deposit, in hundredths of a percent, above its usual layer.
   const earlyMinerals = [
@@ -319,28 +335,25 @@ const Soil = (() => {
     }
 
     for (let depth = 0; depth < layers - 1; depth++) {
-      const { ores } = bandAtDepth(depth);
+      const band = bandAtDepth(depth);
+      // The old vein footprint fixes deposit IDs in existing rooms, independent of the new mix.
+      const veinLength = depth < 10 ? 1 : depth < 50 ? 2 : depth < 104 ? 3 : 4;
       // Count guaranteed deposits towards the layer budget, even in the deepest bands.
-      const guaranteed = depth < 2 ? 20 : ores.length;
+      const guaranteed = depth < 2 ? 20 : veinLength;
       const cells = 23 * 23;
       const chance = (depositChance(depth) * cells - guaranteed) / (cells - guaranteed);
       const veinZ = noise(0,depth,0,seed ^ 731) < 0.5 ? -6 : 6;
-      const veinX = Math.floor(noise(0,depth,0,seed ^ 439) * (24 - ores.length)) - 11;
+      const veinX = Math.floor(noise(0,depth,0,seed ^ 439) * (24 - veinLength)) - 11;
       const early = earlyMinerals.filter(ore => depth < ore.usualDepth);
-      const coalLayer = depth >= 10 && depth < 30;
-      const coalShare = (depth < 20 ? 0.80 : 0.90) / (1 - early.reduce((sum, ore) => sum + ore.chance, 0));
       for (let z = -11; z < 12; z++) {
         for (let x = -11; x < 12; x++) {
           const roll = noise(x, depth, z, seed);
           const starterVein = depth < 2 && x >= -2 && x <= 2 && z >= -1 && z <= 2;
-          const guideVein = depth >= 2 && z === veinZ && x >= veinX && x < veinX + ores.length;
+          const guideVein = depth >= 2 && z === veinZ && x >= veinX && x < veinX + veinLength;
           if (roll >= chance && !starterVein && !guideVein) continue;
           const mix = noise(x, depth, z, seed ^ 0x7f4a7c13);
-          const index =
-            mix < 0.49 ? ores.length - 1 : Math.floor((mix - 0.49) / 0.51 * ores.length);
-          const rare = earlyMineralAt(noise(x, depth, z, seed ^ 0x2be2a5c9), early);
-          const ordinary = coalLayer ? (mix < coalShare ? 1 : 0) : ores[index];
-          addDeposit(x, depth, z, { mineral: guideVein ? ores[x - veinX] : rare ?? ordinary });
+          const rare = guideVein ? undefined : earlyMineralAt(noise(x, depth, z, seed ^ 0x2be2a5c9), early);
+          addDeposit(x, depth, z, { mineral: rare ?? ordinaryMineral(band,mix) });
         }
       }
     }

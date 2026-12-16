@@ -35,7 +35,7 @@ test('an emergency charge creates a debt on an empty battery and sales repay it 
   assert.equal(game.recharge(state), false)
   assert.ok(game.recharge(state, true))
   assert.equal(state.debt, game.rechargePrice)
-  state.cargo[0] = 3
+  state.cargo[1] = 6
   game.exchange(state)
   assert.equal(state.debt, 0)
   assert.equal(state.credits, 12 - game.rechargePrice)

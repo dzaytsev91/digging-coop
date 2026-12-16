@@ -7,16 +7,16 @@ const down = { x: 0, y: -1, z: 0 }
 
 test('resources can be exchanged for a working battery upgrade', () => {
   const state = createGame(123)
-  const coal = state.terrain.nearby({xMin: -6, xMax: 6, yMin: -33, yMax: -31, zMin: -6, zMax: 6})
-    .filter(deposit => deposit.mineral === 2).slice(0, 6)
-  assert.equal(coal.length, 6)
-  for (const deposit of coal) {
+  const copper = state.terrain.nearby({xMin: -6, xMax: 6, yMin: -33, yMax: -31, zMin: -6, zMax: 6})
+    .filter(deposit => deposit.mineral === 2).slice(0, 8)
+  assert.equal(copper.length, 8)
+  for (const deposit of copper) {
     state.terrain.cut({ x: deposit.x, y: deposit.y + 0.48, z: deposit.z, radius: 0.54 })
     assert.equal(excavate(state, { deposit }).status, 'ore')
   }
   assert.ok(exchange(state) >= upgrades.battery.costs[0])
   assert.equal(buy(state, 'battery'), true)
-  assert.equal(state.charge, upgrades.battery.values[0] - 6)
+  assert.equal(state.charge, upgrades.battery.values[0] - 8)
   state.charge = 0
   const point = { x: 0, y: 0, z: 0 }
   assert.equal(excavate(state, { point, direction: down }).status, 'charge')
