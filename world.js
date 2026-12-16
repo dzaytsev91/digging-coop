@@ -485,20 +485,24 @@ function makeWorld(container, seed) {
     geometry.setAttribute('arrival',new T.InstancedBufferAttribute(
       Float32Array.from(flow.cells,p=>p.delay/1000),1));
     const material = new T.ShaderMaterial({
-      uniforms:{age:{value:0}},side:T.DoubleSide,
+      uniforms:{age:{value:0},opacity:{value:1}},side:T.DoubleSide,
+      transparent:true,forceSinglePass:true,
       vertexShader:`
         attribute float arrival;
         uniform float age;
         varying vec3 surface;
         void main() {
           float fill = smoothstep(0.,.38,age-arrival);
-          vec3 local = position*vec3(.32,.20,.32)*fill;
+          float still = smoothstep(5.,9.5,age);
+          // Keep the cooling skin just outside the triangulated rock during the fade.
+          vec3 local = position*vec3(.32,.20,.32)*fill*(1.+.08*still);
           surface = (instanceMatrix*vec4(local,1.)).xyz;
-          surface.y += fill*.012*sin(6.*surface.x+age*3.)*sin(8.*surface.z-age*2.);
+          surface.y += (1.-still)*fill*.012*sin(6.*surface.x+age*3.)*sin(8.*surface.z-age*2.);
           gl_Position = projectionMatrix*viewMatrix*vec4(surface,1.);
         }`,
       fragmentShader:`
         uniform float age;
+        uniform float opacity;
         varying vec3 surface;
         float hash(vec2 p) {
           vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
@@ -514,16 +518,16 @@ function makeWorld(container, seed) {
         void main() {
           float cool=smoothstep(4.,10.,age);
           vec2 p=surface.xz+surface.y*vec2(.51,-.47);
-          float t=age*.32;
+          float t=.32*(age-.1*pow(max(0.,age-5.),2.));
           p+=vec2(.12*grain(p*4.+t),.19*grain(p*3.-t));
           float n=grain(p*5.+vec2(t,-t))+.28*grain(p*13.-t)+.12*grain(p*37.);
           float edge=abs(n-.69);
           float fissure=1.-smoothstep(.01,.08,edge);
-          float heat=(1.-smoothstep(.03,.46,edge))*(1.-cool*.85);
+          float heat=(1.-smoothstep(.03,.46,edge))*(1.-cool);
           vec3 stone=vec3(.042,.024,.027)*(.5+grain(p*50.));
           vec3 color=mix(stone,vec3(1.,.064,.004),smoothstep(.03,.58,heat));
-          color+=vec3(1.,.46,.018)*pow(heat,3.)+vec3(1.,.56,.055)*fissure*(1.-cool*.92);
-          gl_FragColor=vec4(color,1.);
+          color+=vec3(1.,.46,.018)*pow(heat,3.)+vec3(1.,.56,.055)*fissure*(1.-cool);
+          gl_FragColor=vec4(color,opacity);
           #include <colorspace_fragment>
         }`
     });
@@ -531,21 +535,36 @@ function makeWorld(container, seed) {
     const matrix=new T.Matrix4();
     flow.cells.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,p.z)));
     mesh.frustumCulled=false;
+    mesh.userData.lava = terrain.lava;
     scene.add(mesh);
     return mesh;
   }
 
   function showLava(active,now) {
-    for (const [flow,mesh] of pools) if (!active.has(flow.id) || active.get(flow.id)!==flow) {
+    for (const flow of active.values()) {
+      if (!pools.has(flow)) pools.set(flow,makePool(flow));
+      const age = Math.max(0,(now-flow.started)/1000);
+      pools.get(flow).material.uniforms.age.value = Math.min(10,age);
+    }
+    for (const [flow,mesh] of pools) {
+      if (active.get(flow.id) === flow) continue;
+      const {age,opacity} = mesh.material.uniforms;
+      age.value = 10;
+      // The physics changes in one tick, but terrain meshes are built over several
+      // frames. Cover the old hole until the whole batch has been swapped in.
+      if (terrain.lava === mesh.userData.lava && !mesh.userData.fadeStart) {
+        if (terrainMeshes.pending()) continue;
+        mesh.userData.fadeStart = now;
+      }
+      if (mesh.userData.fadeStart) {
+        opacity.value = 1 - T.MathUtils.smoothstep(now-mesh.userData.fadeStart,0,1200);
+        if (opacity.value > 0) continue;
+      }
       scene.remove(mesh);
       mesh.geometry.dispose();
       mesh.material.dispose();
       mesh.dispose();
       pools.delete(flow);
-    }
-    for (const flow of active.values()) {
-      if (!pools.has(flow)) pools.set(flow,makePool(flow));
-      pools.get(flow).material.uniforms.age.value=Math.max(0,(now-flow.started)/1000);
     }
   }
 
@@ -673,9 +692,11 @@ function makeWorld(container, seed) {
       .sort((a, b) => a.distance - b.distance);
     if (pools.size) {
       for (const [flow,mesh] of pools) {
+        const heat = 1-T.MathUtils.smoothstep(mesh.material.uniforms.age.value,0,10);
+        if (!heat) continue;
         const position = new T.Vector3(flow.x,flow.y+.42,flow.z);
         nearest.push({position,distance:position.distanceToSquared(camera.position),
-          heat:Math.max(.05,1-mesh.material.uniforms.age.value/10)});
+          heat});
       }
       nearest.sort((a,b)=>a.distance-b.distance);
     }

@@ -487,5 +487,5 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     return hit ? { point: hit.point, deposit: hit.object.userData.deposit } : null;
   }
 
-  return { update, drain, collect, aim, setLamps };
+  return { update, drain, pending: () => dirtyChunks.size > 0, collect, aim, setLamps };
 }
