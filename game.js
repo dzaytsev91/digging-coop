@@ -364,6 +364,7 @@
     chatEscapeDown = false;
     screen = next;
     fieldEffects?.thrust(0);
+    eyeOffset = gait = 0;
     keys.clear();
     digging = false;
     digRequested = false;
@@ -648,8 +649,11 @@
     player.vy = Math.max(-13, player.vy - rules.gravity * dt);
   }
 
+  let eyeOffset = 0;
+  let gait = 0;
   function move(dt) {
     rescueOverlap();
+    const {x:startX,y:startY,z:startZ,grounded:wasGrounded} = player;
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     const walk = Math.hypot(forward, strafe);
@@ -671,19 +675,34 @@
         break;
       }
     }
+    const distance = Math.hypot(player.x-startX,player.z-startZ);
+    const stepping = wasGrounded && distance>0 && !keys.has('Space') && !keys.has('Jetpack');
+    if (stepping && !player.grounded && player.vy<=0) {
+      const floor = Soil.followGround(collides,player,Math.min(.12,.04+distance));
+      if (floor !== null) {
+        player.y = floor;
+        player.grounded = true;
+        player.vy = 0;
+      }
+    }
+    // Smooth only the view. Collision, saved pose and the server's aim use the real feet.
+    if (stepping && player.grounded) eyeOffset += startY-player.y;
+    eyeOffset = THREE.MathUtils.clamp(eyeOffset*Math.exp(-dt*15),-.12,.08);
+    const walking = distance>0 && player.grounded;
+    if (walking) stride += distance * 3.38;
+    gait += ((walking ? Math.sin(stride) : 0)-gait)*(1-Math.exp(-dt*20));
     if (!collides(player.x, player.y, player.z)) Object.assign(lastClear, player);
-    if (walk && player.grounded) stride += dt * 12;
     if (keys.has('ArrowLeft')) yaw += dt * 1.65;
     if (keys.has('ArrowRight')) yaw -= dt * 1.65;
     if (keys.has('ArrowUp')) pitch += dt * 1.45;
     if (keys.has('ArrowDown')) pitch -= dt * 1.45;
-    return walk;
+    return gait;
   }
 
   function orient(bob = 0) {
     pitch = THREE.MathUtils.clamp(pitch, -1.555, 1.5699);
     camera.rotation.set(pitch, yaw, 0);
-    camera.position.set(player.x, player.y + 1.54 + bob, player.z);
+    camera.position.set(player.x, player.y + 1.54 + eyeOffset + bob, player.z);
   }
 
   const aimOrigin = new THREE.Vector3();
@@ -948,10 +967,9 @@
       camera.position.set(-7.9, 3.45, 9.6);
       camera.rotation.set(-0.15, -0.92, 0);
     }
-    const walking = screen === 'play' && move(dt);
     if (screen === 'play') {
-      sway = walking && player.grounded ? Math.sin(stride) : 0;
-      orient(sway * 0.027);
+      sway = move(dt);
+      orient(sway * 0.012);
       if (Coop.room) Coop.pose(positionForRoom());
       target = aim();
       detectorStrength = updateDetector(now);
@@ -1058,6 +1076,7 @@
   function resetAtSurface() {
     digging = digRequested = false;
     swing = null;
+    eyeOffset = gait = 0;
     keys.clear();
     Object.assign(player, spawn, {grounded: false});
     Object.assign(lastClear, player);

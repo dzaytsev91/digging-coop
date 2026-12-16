@@ -52,3 +52,16 @@ test('a player wedged between a lip and an overhang can step diagonally into cle
   assert.deepEqual(ledge, {x: 0.05, y: 0.18, z: 0})
   assert.equal(stepUp((x, y) => y < x * 0.6 || x > 0.024 && x < 0.042, player, 0.05, 0), null)
 })
+
+test('a short step down finds the closest safe footing but leaves a ledge open', () => {
+  const { followGround } = require('../terrain.js')
+  const player = {x:1,y:0,z:0}
+  const floor = (x,y) => y < -.047
+  const y = followGround(floor,player,.09)
+  assert.ok(y>=-.047 && y<-.044)
+  assert.equal(followGround((x,y)=>y<-.18,player,.09),null)
+  const lip = followGround((x,y)=>y<-.03 && y>-.07,player,.10)
+  assert.ok(lip !== null && lip>=-.03 && lip<-.029)
+  assert.equal(followGround(()=>false,player,.10),null)
+  assert.deepEqual(player,{x:1,y:0,z:0})
+})

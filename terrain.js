@@ -228,6 +228,26 @@ const Soil = (() => {
     return null;
   }
 
+  // Sweep down in small increments so a thin lip cannot be skipped.
+  function followGround(collides, {x,y,z}, drop) {
+    let clear = y;
+    const steps = Math.ceil(drop / .02);
+    for (let i=1;i<=steps;i++) {
+      let blocked = y - drop*i/steps;
+      if (!collides(x,blocked,z)) {
+        clear = blocked;
+        continue;
+      }
+      for (let j=0;j<5;j++) {
+        const mid = (clear+blocked)/2;
+        if (collides(x,mid,z)) blocked=mid;
+        else clear=mid;
+      }
+      return clear;
+    }
+    return null;
+  }
+
   function verticalContact(collides, {x, y, z}, dy) {
     const blocked = collides(x, y + dy, z);
     return {y: blocked ? y : y + dy, grounded: blocked && dy < 0, blocked};
@@ -398,8 +418,10 @@ const Soil = (() => {
       return deposit && !collected.has(deposit.id) ? deposit : undefined;
     }
 
-    const chunk = value => Math.floor(value / chunkSize);
-    const key = (x, y, z) => x + ',' + y + ',' + z;
+    const chunk = Math.floor;
+    // One-metre collision buckets keep repeated foot probes local in heavily dug rooms.
+    const bucketWidth = size + 8;
+    const key = (x, y, z) => x + bucketWidth * (z + bucketWidth * y);
     const cellAt = (x,y,z) => supportId(Math.floor((x+edge)/supportStep),
       Math.floor(-y/supportStep),Math.floor((z+edge)/supportStep));
 
@@ -547,7 +569,7 @@ const Soil = (() => {
     return { cuts, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;
