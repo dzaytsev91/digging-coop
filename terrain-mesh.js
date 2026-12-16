@@ -344,6 +344,10 @@ function makeTerrainMeshes(scene, applySkyExposure) {
         const vein = Math.sin(x*11+y*18+z*6+Math.sin(z*12)*.7);
         color.setHex(vein > .84 ? 0xb7c9cd : 0x65788a);
       }
+      if (terrain.basaltAt(x,y,z) >= -.045) {
+        const seam = Math.sin(17*x+12*z+9*y+Math.sin(23*z));
+        color.setHex(seam>.89 ? 0x985139 : 0x423e48);
+      }
       color.multiplyScalar(fleck * shade);
       colors.push(color.r, color.g, color.b);
       texcoords.push(x, z);

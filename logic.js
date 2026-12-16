@@ -52,7 +52,9 @@ const Excavation = (() => {
   const artifactRange = 5.4648;
   const shovelReach = 3.21425;
 
-  function traceGround(terrain, origin, direction, range) {
+  function traceGround(terrain, origin, direction, range, now=Date.now()) {
+    const hot = terrain.lava?.active.size ? terrain.lava.ray(origin,direction,range,now) : Infinity;
+    range = Math.min(range,hot);
     const {x,y,z} = origin;
     const solidAt = distance => terrain.density(
       x + direction.x * distance, y + direction.y * distance, z + direction.z * distance,
@@ -72,6 +74,8 @@ const Excavation = (() => {
       }
       previous = distance;
     }
+    if (Number.isFinite(hot)) return {lava:true,distance:hot,clearDistance:hot,
+      point:{x:x+direction.x*hot,y:y+direction.y*hot,z:z+direction.z*hot}};
     return null;
   }
 
@@ -116,10 +120,24 @@ const Excavation = (() => {
     return {status:'blast', hazardId:item.id, index:item.hazard, bill, paid};
   }
 
+  function lavaExposure(actor,hot,now) {
+    if (!hot) { actor.hotSince = undefined; return false; }
+    actor.hotSince ??= now;
+    return now-actor.hotSince >= 3000;
+  }
+
+  function lavaDeath(state) {
+    state.cargo.fill(0);
+    state.treasureCargo.fill(0);
+    state.position = {...spawn};
+  }
+
   function excavate(state, target, {predicting = false} = {}) {
     const terrain = state.terrain;
     const { deposit, point, direction } = target;
     if (deposit && (terrain.collected.has(deposit.id) || !terrain.isExposed(deposit))) return { status: 'empty' };
+    if (target.lava || ((deposit || point) && terrain.lava.contact(deposit || point,Date.now()))) return {status:'lava'};
+    if (point && !deposit && terrain.basaltAt(point.x,point.y,point.z)>=-.012) return {status:'basalt'};
     if (point && terrain.bedrock(point.x, point.y, point.z) >= -0.025 && !deposit) return { status: 'solid' };
     if (!deposit && point && terrain.rockAt(point.x,point.y,point.z) >= -.012) return {status:'rock'};
     if (!state.charge) return { status: 'charge' };
@@ -301,13 +319,14 @@ const Excavation = (() => {
   function detonate(state, {x,y,z}) {
     const terrain = state.terrain;
     if (y > blastRadius || terrain.bedrock(x,y,z) > blastRadius) return {};
+    if (terrain.lava.contact({x,y,z},Date.now())) return {};
     const cut = {x,y,z,radius:blastRadius,blast:true};
     const area = terrain.excavate(cut);
     return {area,cut,lampsChanged:removeUnsupportedLamps(state)};
   }
 
   function mountLamp(state, hit, direction) {
-    if (!state.lamps || hit.y >= 0) return false;
+    if (!state.lamps || hit.y >= 0 || state.terrain.lava.contact(hit,Date.now())) return false;
     const along = distance => ({
       x:hit.x+direction.x*distance,y:hit.y+direction.y*distance,z:hit.z+direction.z*distance,
     });
@@ -403,7 +422,7 @@ const Excavation = (() => {
           if (!edit || ![edit.x, edit.y, edit.z, edit.radius].every(Number.isFinite)) continue;
           const limit = edit.blast ? edge + blastRadius : edge;
           if (Math.abs(edit.x) > limit || Math.abs(edit.z) > limit || edit.y < -layers || edit.y > (edit.blast ? blastRadius : 1) ||
-              edit.radius < 0.3 || edit.radius > (edit.blast ? blastRadius : 1.45)) continue;
+              edit.radius < 0.3 || edit.radius > (edit.crust !== undefined ? 2.1 : edit.blast ? blastRadius : 1.45)) continue;
           state.terrain.cut(edit);
         }
       }
@@ -469,7 +488,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
+  return { lavaExposure, lavaDeath, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

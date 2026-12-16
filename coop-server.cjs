@@ -45,10 +45,10 @@ function aim(terrain, pose, range, depositId) {
     const hitRadiusSquared = (deposit.radius*1.28)**2;
     if (t <= 0 || deviationSquared > hitRadiusSquared) return null;
     const contact = Math.max(0,t-Math.sqrt(hitRadiusSquared-deviationSquared));
-    if (contact > range || t > (ground?.distance ?? range) + deposit.radius) return null;
+    if (contact > range || (ground?.lava && contact > ground.distance) || t > (ground?.distance ?? range) + deposit.radius) return null;
     return {deposit,point:at(contact),direction};
   }
-  return ground ? {point:ground.point,direction} : null;
+  return ground ? {point:ground.point,direction,lava:ground.lava} : null;
 }
 
 function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editPollMs = 200} = {}) {
@@ -347,6 +347,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
       clearTimeout(deadline);
       if (player?.socket === socket) {
         player.socket = null;
+        player.hotSince = undefined;
         if (![...room.players.values()].some(member => member.socket?.readyState === WebSocket.OPEN)) {
           room.emptySince = performance.now();
         }
@@ -466,6 +467,22 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
         const {cut,lampsChanged} = rules.detonate(shared,flight);
         const {id,x,y,z} = flight;
         edit(room,{explosion:{id,x,y,z},cut,lamps:lampsChanged ? shared.placedLamps : undefined});
+      }
+      const terrain = shared.terrain;
+      if (terrain.lava.active.size) {
+        const now = Date.now();
+        for (const player of room.players.values()) {
+          if (!player.socket || player.pendingBlast) continue;
+          if (!rules.lavaExposure(player,terrain.lava.contact(player.pose,now,1.55),now)) continue;
+          player.hotSince = undefined;
+          rules.lavaDeath(player.state);
+          player.pose = player.state.position;
+          player.pendingBlast = {lava:true,hazardId:-now,index:0,bill:0,paid:0};
+          room.rosterDirty = true;
+          persist(room);
+          send(player.socket,{type:'account',field:'lava',player:playerState(player)});
+        }
+        for (const cut of terrain.coolLava(now)) edit(room,{cut});
       }
       if (!room.rosterDirty) continue;
       room.rosterDirty = false;

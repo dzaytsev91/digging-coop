@@ -86,6 +86,8 @@
   let revision = -1;
   let digPending = false;
   let blastAck;
+  let serverOffset = 0;
+  const heat = {};
   const pendingShopButtons = new Set();
 
   if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = 'Продолжить раскопки';
@@ -129,6 +131,7 @@
   function roomAccount(account,field) {
     if (account.id !== coopPlayer) return;
     accountFromRoom(account);
+    if (field === 'lava' && account.blast) showBlast(account.blast);
     if (field === 'levels.jetpack') state.fuel = account.fuel;
     drawHud();
     if (screen === 'shop') drawShop();
@@ -163,7 +166,7 @@
   }
 
   function sameCut(a,b) {
-    return b && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+    return b && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
       (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }
@@ -224,6 +227,7 @@
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
     const offset = Date.now() - (snapshot.serverNow ?? Date.now());
+    serverOffset = offset;
     state.flights = (snapshot.flights ?? []).map(item => ({...item,started:item.started+offset}));
     accountFromRoom(account);
     if (account.blast) showBlast(account.blast);
@@ -686,6 +690,12 @@
   let eyeOffset = 0;
   let gait = 0;
   function move(dt) {
+    // A cooling pool can rise above the feet between two frames.
+    if (state.terrain.basaltAt(player.x,player.y+.06,player.z)>0) {
+      for (let lift=.1;lift<=3;lift+=.1) {
+        if (fitPosition(player.x,player.y+lift,player.z)) break;
+      }
+    }
     rescueOverlap();
     const {x:startX,y:startY,z:startZ,grounded:wasGrounded} = player;
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
@@ -744,13 +754,14 @@
     camera.getWorldDirection(ray);
     const start = aimOrigin.set(player.x, player.y + 1.54, player.z);
     const range = pickMinerals ? rules.shovelReach : 4.65;
-    const ground = rules.traceGround(state.terrain, start, ray, range);
+    const ground = rules.traceGround(state.terrain, start, ray, range, Date.now()-serverOffset);
     if (pickMinerals) {
       const deposit = world.aimDeposit(start, ray, ground?.clearDistance ?? range);
       if (deposit) return deposit;
     }
     if (!ground) return null;
 
+    if (ground.lava) return {point:new THREE.Vector3().copy(ground.point),direction:ray,kind:5,lava:true};
     const { density, bedrock } = state.terrain;
     const point = new THREE.Vector3().copy(ground.point);
     const {x, y, z} = point;
@@ -758,7 +769,7 @@
     const normal = new THREE.Vector3(density(x-e,y,z) - density(x+e,y,z),
       density(x,y-e,z) - density(x,y+e,z), density(x,y,z-e) - density(x,y,z+e)).normalize();
     if (!normal.lengthSq()) normal.copy(ray).negate();
-    return { point, normal, direction: ray, kind: bedrock(x, y, z) > -0.025 ? 2 : state.terrain.rockAt(x,y,z) >= -.012 ? 3 : 1 };
+    return { point, normal, direction: ray, kind: state.terrain.basaltAt(x,y,z) >= -.012 ? 4 : bedrock(x, y, z) > -0.025 ? 2 : state.terrain.rockAt(x,y,z) >= -.012 ? 3 : 1 };
   }
 
   function label(target) {
@@ -769,6 +780,8 @@
       if (treasure !== undefined) return rules.treasures[treasure].name;
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
+    if (target.lava) return 'Лава · дождись застывания';
+    if (target.kind === 4) return 'Застывшая лава · нужен динамит (G)';
     if (target.kind === 3) return 'Скала · нужен динамит (G)';
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
   }
@@ -785,6 +798,15 @@
     blastAck = result.hazardId;
     resetAtSurface();
     orient();
+    if (result.lava) {
+      heat.hotSince = undefined;
+      ui['lava-warning'].hidden = true;
+      notify('Вы погибли в лаве · Рюкзак потерян. Вы снова на поверхности.');
+      ui.view.animate([{filter:'sepia(1) saturate(5)'},{filter:'none'}],{duration:700});
+      drawHud();
+      save();
+      return;
+    }
     const [item, injury] = incidents[result.index];
     const due = result.bill - result.paid;
     ui['blast-title'].textContent = 'Вы откопали ' + item;
@@ -807,8 +829,8 @@
     if (!target || digPending || !canDig()) return;
     let result;
     const predicting = Coop.room && !coopOnline;
-    const stone = target.kind === 2 || target.kind === 3;
-    const soundLocally = Coop.room && !predicting && !target.deposit && (stone || state.charge > 0);
+    const stone = target.kind === 2 || target.kind === 3 || target.kind === 4;
+    const soundLocally = Coop.room && !target.lava && !predicting && !target.deposit && (stone || state.charge > 0);
     if (Coop.room && !predicting) {
       digPending = true;
       if (soundLocally && !muted && audio?.state === 'running') {
@@ -825,9 +847,9 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+    const messages = { lava:'Лава · дождись застывания', basalt:'Застывшая лава · нужен динамит (G)', rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
-    if (!soundLocally && (result.status === 'rock' || result.status === 'solid') &&
+    if (!soundLocally && (result.status === 'rock' || result.status === 'basalt' || result.status === 'solid') &&
         !muted && audio?.state === 'running') fieldEffects?.rock();
     if (messages[result.status]) {
       notify(messages[result.status]);
@@ -983,10 +1005,40 @@
     return signal?.strength ?? 0;
   }
 
+  function updateLava() {
+    const t = state.terrain, now = Date.now()-serverOffset;
+    const warning = ui['lava-warning'];
+    const hot = t.lava.active.size && t.lava.contact(player,now,1.55);
+    const dead = rules.lavaExposure(heat,hot,now);
+    if (dead && !Coop.room) {
+      rules.lavaDeath(state);
+      showBlast({lava:true,hazardId:-now});
+    } else {
+      let left = 0;
+      for (const f of t.lava.active.values()) {
+        if (Math.hypot(player.x-f.x,player.y-f.y,player.z-f.z)<5)
+          left = Math.max(left,Math.ceil((f.started+10000-now)/1000));
+      }
+      warning.hidden = !left;
+      if (left) {
+        const message = hot ? 'Выйди из лавы! До гибели ' +
+          Math.max(0,Math.ceil((3000-(now-(heat.hotSince ?? now)))/1000)) + ' с' :
+          'Лава · застынет через ' + Math.min(10,left) + ' с';
+        if (warning.textContent !== message) warning.textContent = message;
+      }
+    }
+    if (!Coop.room) for (const cut of t.coolLava(now)) {
+      world.updateGround(t,Soil.bounds(cut,.22));
+      save();
+    }
+    world.showLava(t.lava.active,now);
+  }
+
   function tick(now) {
     const dt = Math.min(0.045, (now - previousTime) / 1000);
     previousTime = now;
     updateThrows();
+    updateLava();
     const minute = world.updateDaylight(dayStartedAt === null ? 0 : Math.max(0,now-dayStartedAt));
     if (minute !== minuteOnHud) {
       minuteOnHud = minute;
@@ -1009,7 +1061,7 @@
       target = aim();
       detectorStrength = updateDetector(now);
       progress = swingAt(now);
-      targetLit = !!target && world.isLit(target.point);
+      targetLit = !!target && (target.lava || world.isLit(target.point));
       ui.target.textContent = targetLit ? label(target) : '';
       ui.cut.hidden = !swing;
       if (swing) ui.cut.firstElementChild.style.width = progress * 100 + '%';

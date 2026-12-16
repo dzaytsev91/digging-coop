@@ -477,6 +477,78 @@ function makeWorld(container, seed) {
   spark.position.copy(curve.v2);
   spark.name = 'spark';
   stick.add(spark);
+  // One draw per active spill. The same cell centres and delays drive collision.
+  const pools = new Map();
+  const lavaShape = new T.SphereGeometry(1,12,8);
+  function makePool(flow) {
+    const geometry = lavaShape.clone();
+    geometry.setAttribute('arrival',new T.InstancedBufferAttribute(
+      Float32Array.from(flow.cells,p=>p.delay/1000),1));
+    const material = new T.ShaderMaterial({
+      uniforms:{age:{value:0}},side:T.DoubleSide,
+      vertexShader:`
+        attribute float arrival;
+        uniform float age;
+        varying vec3 surface;
+        void main() {
+          float fill = smoothstep(0.,.38,age-arrival);
+          vec3 local = position*vec3(.32,.20,.32)*fill;
+          surface = (instanceMatrix*vec4(local,1.)).xyz;
+          surface.y += fill*.012*sin(6.*surface.x+age*3.)*sin(8.*surface.z-age*2.);
+          gl_Position = projectionMatrix*viewMatrix*vec4(surface,1.);
+        }`,
+      fragmentShader:`
+        uniform float age;
+        varying vec3 surface;
+        float hash(vec2 p) {
+          vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+          q+=dot(q,q.yzx+19.19);
+          return fract((q.x+q.y)*q.z);
+        }
+        float grain(vec2 p) {
+          vec2 b=floor(p),f=fract(p);
+          f=f*f*(3.-2.*f);
+          return mix(mix(hash(b),hash(b+vec2(1,0)),f.x),
+                     mix(hash(b+vec2(0,1)),hash(b+1.),f.x),f.y);
+        }
+        void main() {
+          float cool=smoothstep(4.,10.,age);
+          vec2 p=surface.xz+surface.y*vec2(.51,-.47);
+          float t=age*.32;
+          p+=vec2(.12*grain(p*4.+t),.19*grain(p*3.-t));
+          float n=grain(p*5.+vec2(t,-t))+.28*grain(p*13.-t)+.12*grain(p*37.);
+          float edge=abs(n-.69);
+          float fissure=1.-smoothstep(.01,.08,edge);
+          float heat=(1.-smoothstep(.03,.46,edge))*(1.-cool*.85);
+          vec3 stone=vec3(.042,.024,.027)*(.5+grain(p*50.));
+          vec3 color=mix(stone,vec3(1.,.064,.004),smoothstep(.03,.58,heat));
+          color+=vec3(1.,.46,.018)*pow(heat,3.)+vec3(1.,.56,.055)*fissure*(1.-cool*.92);
+          gl_FragColor=vec4(color,1.);
+          #include <colorspace_fragment>
+        }`
+    });
+    const mesh=new T.InstancedMesh(geometry,material,flow.cells.length);
+    const matrix=new T.Matrix4();
+    flow.cells.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,p.z)));
+    mesh.frustumCulled=false;
+    scene.add(mesh);
+    return mesh;
+  }
+
+  function showLava(active,now) {
+    for (const [flow,mesh] of pools) if (!active.has(flow.id) || active.get(flow.id)!==flow) {
+      scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      mesh.dispose();
+      pools.delete(flow);
+    }
+    for (const flow of active.values()) {
+      if (!pools.has(flow)) pools.set(flow,makePool(flow));
+      pools.get(flow).material.uniforms.age.value=Math.max(0,(now-flow.started)/1000);
+    }
+  }
+
   function showThrows(flights,now) {
     for (const [id,mesh] of thrown) {
       if (!flights.some(item=>item.id===id)) {
@@ -599,9 +671,18 @@ function makeWorld(container, seed) {
     const nearest = fixturesList
       .map(fixture => ({ position: fixture.position, distance: fixture.position.distanceToSquared(camera.position) }))
       .sort((a, b) => a.distance - b.distance);
+    if (pools.size) {
+      for (const [flow,mesh] of pools) {
+        const position = new T.Vector3(flow.x,flow.y+.42,flow.z);
+        nearest.push({position,distance:position.distanceToSquared(camera.position),
+          heat:Math.max(.05,1-mesh.material.uniforms.age.value/10)});
+      }
+      nearest.sort((a,b)=>a.distance-b.distance);
+    }
     lampLights.forEach((light, index) => {
       const fixture = nearest[index];
-      light.intensity = fixture ? 5.3 : 0;
+      light.color.setHex(fixture?.heat ? 0xff5412 : 0xffdfaa);
+      light.intensity = fixture?.heat ? 5*fixture.heat : fixture ? 5.3 : 0;
       if (fixture) light.position.copy(fixture.position);
     });
   }
@@ -861,7 +942,7 @@ function makeWorld(container, seed) {
     blade.scale.setScalar(0.87 + frame.toolLevel * 0.13);
     bladeMat.color.setHex(toolColors[frame.toolLevel]);
     const exposed = frame.target && frame.targetLit;
-    impactRing.visible = exposed && !frame.target.deposit;
+    impactRing.visible = exposed && !frame.target.deposit && !frame.target.lava;
     if (impactRing.visible) {
       const { point, normal } = frame.target;
       impactRing.position.copy(point).addScaledVector(normal, 0.016);
@@ -872,5 +953,5 @@ function makeWorld(container, seed) {
     renderer.render(scene, camera);
   }
 
-  return { camera, render, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
+  return { camera, render, showLava, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
 }

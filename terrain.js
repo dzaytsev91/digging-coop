@@ -1,6 +1,7 @@
 'use strict';
 
 const Soil = (() => {
+  const lavaFactory = typeof module === 'undefined' ? makeLava : require('./lava.js');
   const size = 26;
   const edge = size / 2;
   const layers = 113;
@@ -347,6 +348,7 @@ const Soil = (() => {
       }
       return solid;
     }
+    const lava = lavaFactory(seed,noise,density);
     const support = supportGraph(density);
     let indexedCuts = 0;
     const deposits = new Map();
@@ -490,6 +492,7 @@ const Soil = (() => {
 
     function cut(edit, onLoose) {
       cuts.push(edit);
+      lava.apply(edit);
       // Include a margin so normals sampled across chunk borders see the same cavity.
       const area = bounds(edit, 0.22);
       const brush = edit.collapsed?.length ? bounds({...edit,collapsed:undefined},0.22) : area;
@@ -527,7 +530,30 @@ const Soil = (() => {
     function excavate(edit, onLoose) {
       cut(edit, onLoose);
       settle(onLoose);
+      lava.open(edit);
       return bounds(edit, 0.22);
+    }
+
+    function coolLava(now) {
+      const cooled = [];
+      for (const f of lava.active.values()) {
+        if (now-f.started < 10000) continue;
+        const edit = {x:f.x,y:f.y,z:f.z,radius:2.1,crust:f.id};
+        cut(edit);
+        cooled.push(edit);
+      }
+      return cooled;
+    }
+
+    function basaltAt(x,y,z) {
+      if (!lava.hasCrust) return -Infinity;
+      const local = buckets.get(key(chunk(x),chunk(y),chunk(z)));
+      let value = -Infinity;
+      if (local) for (const edit of local) {
+        if (edit.crust !== undefined) value = Math.max(value,lava.field(edit,x,y,z));
+        else if (edit.blast && value > -Infinity) value = Math.min(value,Math.hypot(x-edit.x,y-edit.y,z-edit.z)-edit.radius);
+      }
+      return value;
     }
 
     function bedrock(x, y, z) {
@@ -540,18 +566,25 @@ const Soil = (() => {
       if (collapsed.size && Math.abs(x) < edge && Math.abs(z) < edge && y > -layers &&
           (collapsed.has(cellAt(x,y,z)) || collapsed.has(fineId(
             Math.round((x + edge) * grid) + width * Math.round((z + edge) * grid),
-            Math.round(-y * grid))))) return -0.125;
+            Math.round(-y * grid))))) return Math.max(-.125,basaltAt(x,y,z));
       let solid = -y;
       const edits = buckets.get(key(chunk(x), chunk(y), chunk(z)));
       if (!edits || bedrock(x, y, z) >= 0.04) return solid;
-      let rock, oldRock;
+      let rock, oldRock, basalt = -Infinity;
       for (const edit of edits) {
         const dx = x - edit.x, dy = y - edit.y, dz = z - edit.z;
         if (Math.abs(dx) > edit.radius + 0.2 || Math.abs(dy) > edit.radius + 0.2 ||
             Math.abs(dz) > edit.radius + 0.2) continue;
+        if (edit.crust !== undefined) {
+          basalt = Math.max(basalt,lava.field(edit,x,y,z));
+          solid = Math.max(solid,basalt);
+          continue;
+        }
         let distance;
         if (edit.blast) {
-          solid = Math.min(solid,Math.sqrt(dx*dx+dy*dy+dz*dz)-edit.radius);
+          const cavity = Math.sqrt(dx*dx+dy*dy+dz*dz)-edit.radius;
+          solid = Math.min(solid,cavity);
+          basalt = Math.min(basalt,cavity);
           continue;
         }
         if (edit.legacy) {
@@ -569,7 +602,7 @@ const Soil = (() => {
         // Never refill a previous explosion or a tunnel from a pre-rock save.
         if (edit.shovel) {
           const barrier = edit.strata ? (rock ??= rockAt(x,y,z)) : (oldRock ??= rockAt(x,y,z,true));
-          solid = Math.min(solid, Math.max(carved, barrier));
+          solid = Math.min(solid, Math.max(carved, barrier, basalt));
         } else solid = carved;
       }
       return Math.min(-y, Math.max(solid, bedrock(x, y, z)));
@@ -612,7 +645,7 @@ const Soil = (() => {
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
 
-    return { cuts, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
+    return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
   return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
