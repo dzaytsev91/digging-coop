@@ -350,10 +350,13 @@ const Soil = (() => {
     const support = supportGraph(density);
     let indexedCuts = 0;
     const deposits = new Map();
+    const extras = new Map();
+    const extraBase = 2 * layers * size * size;
     const treasures = [];
     const detectorTargets = [];
     const idAt = (x, depth, z) => (depth * size + z + edge) * size + x + edge;
     function coordinates(id) {
+      if (id >= extraBase) id -= extraBase;
       return {
         x: id % size - edge,
         depth: Math.floor(id / (size * size)),
@@ -433,6 +436,22 @@ const Soil = (() => {
         break;
       }
     });
+
+    // Keep base cells and treasure IDs stable. Shift a second grid by a different
+    // whole-cell offset per layer so extra finds also reach sparse parts of the mine.
+    const shifted = (v, d, salt) => (v + 11 + Math.floor(23 * noise(0,d,0,seed ^ salt))) % 23 - 11;
+    for (const ore of deposits.values()) {
+      if (ore.mineral !== 0 && ore.mineral !== 1) continue;
+      const cell = coordinates(ore.id);
+      const d = cell.depth;
+      const x = shifted(cell.x,d,1349), z = shifted(cell.z,d,679);
+      const id = extraBase + idAt(x,d,z);
+      // Original pieces sit near cell centres. Offset the new ones towards corners.
+      const offset = salt => .01 + .04 * noise(x,d,z,seed ^ salt);
+      const y = d === 0 ? -.38-.12*noise(x,d,z,seed ^ 913) : -d-.27-.46*noise(x,d,z,seed ^ 913);
+      extras.set(id,{id,mineral:ore.mineral,x:x+offset(743),z:z+offset(159),y,
+        radius:.21+.035*noise(x,d,z,seed ^ 643)});
+    }
 
     function depositAt(x, depth, z) {
       if (x < -edge || x >= edge || z < -edge || z >= edge || depth < 0 || depth >= layers) return undefined;
@@ -557,7 +576,7 @@ const Soil = (() => {
     }
 
     function collect(id) {
-      if (id < layers * size * size || treasures.some(treasure => treasure.id === id)) collected.add(id);
+      if (id < layers * size * size || extras.has(id) || treasures.some(treasure => treasure.id === id)) collected.add(id);
     }
 
     function migrate(id) {
@@ -579,6 +598,8 @@ const Soil = (() => {
           for (let x = xMin; x <= xMax; x++) {
             const deposit = depositAt(x, d, z);
             if (deposit) result.push(deposit);
+            const extra = extras.get(extraBase + idAt(x,d,z));
+            if (extra && !collected.has(extra.id)) result.push(extra);
           }
         }
       }

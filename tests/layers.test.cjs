@@ -49,7 +49,7 @@ test('shallow coal and gold are rare, while coal dominates the 10–20 m layer',
   const [[surfaceTotal,surfaceCoal,surfaceGold],[coalLayerTotal,coalLayerCoal]] = counts
   assert.ok(Math.abs(surfaceCoal/surfaceTotal-.02)<.005)
   assert.ok(surfaceGold > 0 && surfaceGold/surfaceTotal < .002)
-  assert.ok(Math.abs(coalLayerCoal/coalLayerTotal-.80)<.025)
+  assert.ok(Math.abs(coalLayerCoal/coalLayerTotal-1.6/1.84)<.025)
 })
 
 test('the first shovel strike takes one second and each paid upgrade reduces it', () => {
@@ -72,7 +72,7 @@ test('cargo from before mineral bands preserves its mineral types and quantities
   assert.equal(game.cargoCount(state), 4)
 })
 
-test('mineral density drops by 30 percent each ten metres and stone thins out', () => {
+test('base mineral density drops by 30 percent each ten metres and stone thins out', () => {
   const counts = Array(12).fill(0)
   const stones = Array(12).fill(0)
   for (let seed=1; seed<=20; seed++) {
@@ -80,7 +80,7 @@ test('mineral density drops by 30 percent each ten metres and stone thins out', 
     for (let band=0; band<12; band++) {
       const area = {xMin:-11,xMax:11,zMin:-11,zMax:11,yMin:-band*10-9.99,yMax:-band*10}
       for (const item of terrain.nearby(area)) {
-        if (item.mineral === undefined) continue
+        if (item.mineral === undefined || item.id >= game.layers * (2*game.edge)**2) continue
         counts[band]++
         if (item.mineral === 0) stones[band]++
       }
@@ -93,4 +93,25 @@ test('mineral density drops by 30 percent each ten metres and stone thins out', 
     const ratio = counts[band] / counts[band-1]
     assert.ok(Math.abs(ratio - 0.7) < 0.08, 'band ' + band + ': ' + ratio)
   }
+})
+
+test('each layer doubles only stone and coal, with separately collectible extra deposits', () => {
+  const state = game.createGame(5)
+  const t = state.terrain
+  let extra
+  for (let d=0; d<30; d++) {
+    const original = game.minerals.map(()=>0)
+    for (let z=-11; z<=11; z++) for (let x=-11; x<=11; x++) {
+      const ore = t.depositAt(x,d,z)
+      if (ore?.mineral !== undefined) original[ore.mineral]++
+    }
+    const all = t.nearby({xMin:-11,xMax:11.99,zMin:-11,zMax:11.99,yMin:-d-.99,yMax:-d})
+    const counts = game.minerals.map(()=>0)
+    for (const ore of all) if (ore.mineral !== undefined) counts[ore.mineral]++
+    assert.deepEqual(counts,original.map((n,i)=>i<2 ? n*2 : n))
+    assert.equal(new Set(all.map(item=>item.id)).size,all.length)
+    extra ??= all.find(item=>item.mineral===0 && item.id>=2*game.layers*(2*game.edge)**2)
+  }
+  t.collect(extra.id)
+  assert.ok(game.restore(game.serialize(state)).terrain.collected.has(extra.id))
 })

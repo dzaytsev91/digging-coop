@@ -390,7 +390,7 @@ const Excavation = (() => {
       state.levels.speed = bounded(data.levels?.drill, 3);
       state.levels.radius = state.levels.speed;
     }
-    const validId = id => Number.isInteger(id) && id >= 0 && id < size * size * layers + state.terrain.treasures.length;
+    const validId = id => Number.isInteger(id) && id >= 0 && id < 3 * size * size * layers;
     if (data.version === 1 && Array.isArray(data.removed)) {
       for (const id of new Set(data.removed.filter(id => validId(id) && id < size * size * layers))) state.terrain.migrate(id);
     }
