@@ -353,19 +353,14 @@ const Excavation = (() => {
     return true;
   }
 
-  function upgradePrice(state, item, target) {
-    if (!Object.hasOwn(upgrades,item)) return null;
-    const current = state.levels[item];
-    const {costs} = upgrades[item];
-    if (!Number.isInteger(target) || target <= current || target > costs.length) return null;
-    return costs.slice(current,target).reduce((sum,cost) => sum + cost,0);
-  }
-
-  function buy(state, item, target = state.levels[item] + 1) {
-    const cost = upgradePrice(state,item,target);
-    if (cost === null || state.credits < cost) return false;
+  function buy(state, item, target) {
+    if (!Object.hasOwn(upgrades,item)) return false;
+    const level = state.levels[item];
+    if (target !== undefined && target !== level + 1) return false;
+    const cost = upgrades[item].costs[level];
+    if (cost === undefined || state.credits < cost) return false;
     state.credits -= cost;
-    state.levels[item] = target;
+    state.levels[item] = level + 1;
     if (item === 'jetpack') state.fuel = jetpackStats(state).seconds;
     return true;
   }
@@ -463,7 +458,7 @@ const Excavation = (() => {
   }
 
   return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
-    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, upgradePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
 if (typeof module !== 'undefined') module.exports = Excavation;

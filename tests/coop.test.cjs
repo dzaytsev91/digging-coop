@@ -557,14 +557,15 @@ test('admin CLI wakes the server even when the fallback poll is delayed', async 
   }
 })
 
-test('the shop prices a level jump on the server and saves it at zero depth', async () => {
+test('the server rejects skipped upgrades and saves sequential purchases at zero depth', async () => {
   const rules = require('../logic.js')
   const directory = await mkdtemp(join(tmpdir(),'shop-'))
   const dataFile = join(directory,'rooms.json')
   const id = 'a'.repeat(20), token = 'b'.repeat(40)
   const pose = {...rules.spawn,x:3,z:2.1}
   const account = rules.createGame(5)
-  const price = rules.upgradePrice(account,'speed',3)
+  const costs = rules.upgrades.speed.costs
+  const price = costs.slice(0,3).reduce((a,b)=>a+b,0)
   account.credits = price
   const members = [[token,{id:'miner',name:'Miner',pose,state:rules.serialize(account)}]]
   await writeFile(dataFile,JSON.stringify([[id,{shared:{version:7,seed:5},members}]]))
@@ -580,11 +581,11 @@ test('the shop prices a level jump on the server and saves it at zero depth', as
   }
   try {
     assert.equal((await start()).record,0)
-    for (const targetLevel of [5,3]) {
-      client.send({type:'action',id:targetLevel,action:{type:'buy',item:'speed',targetLevel,pose,price:1}})
+    for (const [index,targetLevel] of [3,1,2,3].entries()) {
+      client.send({type:'action',id:index+1,action:{type:'buy',item:'speed',targetLevel,pose,price:1}})
       const {player} = await client.next('result')
-      assert.equal(player.levels.speed,targetLevel===5 ? 0 : 3)
-      assert.equal(player.credits,targetLevel===5 ? price : 0)
+      assert.equal(player.levels.speed,index)
+      assert.equal(player.credits,price-costs.slice(0,index).reduce((a,b)=>a+b,0))
     }
     await server.shutdown()
     const saved = await start()

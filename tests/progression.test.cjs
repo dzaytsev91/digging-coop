@@ -2,31 +2,28 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const game = require('../logic.js')
 
-test('money alone unlocks any target level and skipped levels cost exactly the same', () => {
+test('each purchase advances one level at zero depth and cannot skip or repeat a tier', () => {
   for (const [item, upgrade] of Object.entries(game.upgrades)) {
-    const direct = game.createGame(5), gradual = game.createGame(5)
-    const total = upgrade.costs.reduce((a,b)=>a+b,0)
-    direct.credits = gradual.credits = total
-    assert.ok(game.buy(direct,item,3))
-    assert.equal(direct.levels[item],3)
-    assert.equal(direct.credits,upgrade.costs[3]+upgrade.costs[4])
-    for (const invalid of [3,0,-1,2.5,'4',6,null]) assert.equal(game.buy(direct,item,invalid),false)
-    assert.equal(game.upgradePrice(direct,item,5),direct.credits)
-    assert.ok(game.buy(direct,item,5))
-    for (let i=0;i<5;i++) assert.ok(game.buy(gradual,item))
-    assert.equal(direct.credits,0)
-    assert.deepEqual(direct.levels,gradual.levels)
-    assert.equal(direct.fuel,gradual.fuel)
-    assert.equal(game.buy(direct,item),false)
+    const state = game.createGame(5)
+    state.credits = 100000
+    for (const [level,cost] of upgrade.costs.entries()) {
+      const before = state.credits
+      assert.equal(game.buy(state,item,level+2),false)
+      assert.equal(game.buy(state,item),true)
+      assert.equal(game.buy(state,item,level+1),false)
+      assert.equal(state.levels[item],level+1)
+      assert.equal(state.credits,before-cost)
+    }
+    assert.equal(game.buy(state,item),false)
   }
 })
 
-test('an unaffordable jump buys nothing and mid-tier equipment needs another charge to reach bottom', () => {
+test('an unaffordable upgrade buys nothing and mid-tier equipment needs another charge to reach bottom', () => {
   const state = game.createGame(5)
-  state.credits = game.upgrades.radius.costs[0]
-  assert.equal(game.buy(state,'radius',3),false)
+  state.credits = game.upgrades.radius.costs[0]-1
+  assert.equal(game.buy(state,'radius'),false)
   assert.equal(state.levels.radius,0)
-  assert.equal(state.credits,game.upgrades.radius.costs[0])
+  assert.equal(state.credits,game.upgrades.radius.costs[0]-1)
   for (const item of ['radius','battery','speed']) state.levels[item]=3
   assert.ok(game.shovelTime(state)>=.8)
   assert.ok(game.shovelRadius(state)*1.33*game.capacity(state,'battery')<85)
