@@ -75,31 +75,31 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   const tetrahedra = [[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
   const palette = [0xc4946c, 0xb16e52, 0x90655a, 0x716686, 0x525e78].map(hex => new T.Color(hex));
   const color = new T.Color();
-  function mineralGeometry(spec, index) {
-    const geometry = new T.IcosahedronGeometry(1, 0);
-    const attr = geometry.attributes.position;
-    const colors = [];
-    const pale = new T.Color(spec.color);
-    const dark = new T.Color(spec.dark);
-    const patina = spec.patina ? new T.Color(spec.patina) : null;
-    for (let face = 0; face < attr.count / 3; face++) {
-      const hue = Soil.noise(face, index, 5, 65);
-      color.copy(dark).lerp(pale, 0.18 + hue * 0.82);
-      if (patina && hue < 0.24) color.copy(patina).multiplyScalar(0.82 + hue);
-      for (let i = face * 3; i < face * 3 + 3; i++) {
-        const x = attr.getX(i), y = attr.getY(i), z = attr.getZ(i);
-        const shape = 0.91 + Math.sin(x * 29 + y * 17 + z * 48 + index) * 0.16;
-        attr.setXYZ(i, x * shape, y * shape, z * shape);
-        const facet = (1.05 + y*.22) * (hue > .8 ? 1.28 : 1);
-        colors.push(color.r*facet, color.g*facet, color.b*facet);
+  function mineralGeometry(spec,index,{points,faces},variant) {
+    const geometry = new T.BufferGeometry();
+    const positions = [], colors = [];
+    const pale = new T.Color(spec.color), dark = new T.Color(spec.dark);
+    const seam = spec.patina ? new T.Color(spec.patina) : pale.clone().lerp(new T.Color(0xffedc4),.18);
+    for (const [i,[a,b,c,band]] of faces.entries()) {
+      const hue = Soil.noise(i, index, variant, 65);
+      const light = [.08,.17,.81,.37,.56][band];
+      color.copy(dark).lerp(band===2 ? seam : pale,light+.39*(hue-.5));
+      if (band===2) color.multiplyScalar(1.02+hue*.32);
+      for (const vertex of [a,b,c]) {
+        const [x,y,z] = points[vertex];
+        const shade = .98 + y*.16 + x*.08;
+        positions.push(x,y,z);
+        colors.push(color.r*shade,color.g*shade,color.b*shade);
       }
     }
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     geometry.computeVertexNormals();
-    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     return geometry;
   }
 
-  const oreGeometries = Soil.minerals.map(mineralGeometry);
+  const oreGeometries = Soil.minerals.map((spec,index) =>
+    Soil.oreProfiles.map((profile,variant)=>mineralGeometry(spec,index,profile,variant)));
   const oreMaterial = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53, metalness: 0.15 });
   const capsuleGeometry = new T.CylinderGeometry(0.69, 0.69, 1.85, 8);
   const capsuleMaterial = new T.MeshStandardMaterial({
@@ -183,22 +183,31 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   }
 
   const scrap = new T.DodecahedronGeometry(.92);
+  // Adjacent chunks overlap at the ends of long stones. Probe each deposit once per batch.
+  const probed = new Set();
   function showMinerals(terrain, area) {
     const candidates = terrain.nearby(area);
     for (const deposit of candidates) {
-      if (minerals.has(deposit.id) || !terrain.isExposed(deposit)) continue;
+      if (minerals.has(deposit.id) || probed.has(deposit.id)) continue;
+      probed.add(deposit.id);
+      if (!terrain.isExposed(deposit)) continue;
       const index = deposit.mineral;
       const capsule = deposit.capsule !== undefined;
       const treasure = deposit.treasure !== undefined;
       const hazard = deposit.hazard !== undefined;
+      const shape = index === undefined ? null : Soil.oreShape(deposit);
       const mesh = hazard ? new T.Mesh(scrap,steel) : treasure ? treasureMesh(deposit.treasure) :
-        new T.Mesh(capsule ? capsuleGeometry : oreGeometries[index], capsule ? capsuleMaterial : oreMaterial);
+        new T.Mesh(capsule ? capsuleGeometry : oreGeometries[index][shape.variant], capsule ? capsuleMaterial : oreMaterial);
       mesh.position.set(deposit.x, deposit.y, deposit.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const silhouette = capsule || treasure || hazard ? [1,1,1] : index >= 7 ? [0.86, 1.13, 0.90] : [1, 0.92, 0.93];
-      mesh.scale.set(...silhouette).multiplyScalar(deposit.radius);
-      mesh.rotation.set(Soil.noise(deposit.id, 0, 0, 42) * 3, deposit.id * 0.81 % 6.28, capsule ? 0.65 : -0.28);
+      if (shape) {
+        mesh.scale.set(shape.length,shape.height,shape.width);
+        mesh.rotation.set(0,shape.yaw,shape.tilt,'YZX');
+      } else {
+        mesh.scale.setScalar(deposit.radius);
+        mesh.rotation.set(Soil.noise(deposit.id, 0, 0, 42) * 3, deposit.id * 0.81 % 6.28, capsule ? 0.65 : -0.28);
+      }
       mesh.traverse(part => {
         if (!part.isMesh) return;
         part.castShadow = true;
@@ -414,9 +423,9 @@ function makeTerrainMeshes(scene, applySkyExposure) {
 
   function revealInChunk(terrain, [col, row, line]) {
     showMinerals(terrain, {
-        xMin: col * chunkSize - 0.42, xMax: (col + 1) * chunkSize + 0.42,
-        yMin: row * chunkSize - 0.42, yMax: (row + 1) * chunkSize + 0.42,
-        zMin: line * chunkSize - 0.42, zMax: (line + 1) * chunkSize + 0.42,
+        xMin: col * chunkSize - 0.85, xMax: (col + 1) * chunkSize + 0.85,
+        yMin: row * chunkSize - 0.85, yMax: (row + 1) * chunkSize + 0.85,
+        zMin: line * chunkSize - 0.85, zMax: (line + 1) * chunkSize + 0.85,
     });
   }
 
@@ -442,6 +451,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     const changed = new Map();
     include({ xMin: -edge, xMax: edge, yMin: -spacing, yMax: 0, zMin: -edge, zMax: edge }, changed,false);
     for (const edit of terrain.cuts) include(Soil.bounds(edit, 0.25),changed);
+    probed.clear();
     changed.forEach((entry,id) => {
       replaceChunk(id,build(terrain,...entry),terrain);
       if (entry[3]) revealInChunk(terrain,entry);
@@ -460,6 +470,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
       if (performance.now() >= deadline) break;
     }
     if (dirtyChunks.size) return false;
+    probed.clear();
     for (const [id,{entry,mesh}] of readyChunks) {
       replaceChunk(id,mesh,terrain);
       revealInChunk(terrain,entry);
