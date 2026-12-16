@@ -3,6 +3,7 @@
 (() => {
   const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
   const rules = Excavation;
+  const soundHeader = ui.sound.parentElement;
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -400,6 +401,8 @@
     swing = null;
     mouseDrag = null;
     ui.hud.hidden = next !== 'play';
+    if (next === 'pause') ui.resume.after(ui.sound);
+    else if (ui.sound.parentElement !== soundHeader) soundHeader.append(ui.sound);
     for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
       lockAcquired = false;
