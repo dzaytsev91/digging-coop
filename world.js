@@ -611,7 +611,7 @@ function makeWorld(container, seed) {
   const shaft = new T.Mesh(new T.CylinderGeometry(0.026, 0.033, 0.74, 8), material(0x9b6443));
   shaft.position.y = -0.16;
   heldTool.add(shaft);
-  const bladeMat = material(0x86928e);
+  const bladeMat = material(0x86928e, {vertexColors:true});
   const bladeShape = new T.Shape();
   bladeShape.moveTo(-0.15, 0.11);
   bladeShape.lineTo(0.15, 0.11);
@@ -621,6 +621,15 @@ function makeWorld(container, seed) {
   const blade = new T.Mesh(new T.ExtrudeGeometry(bladeShape, {
     depth: 0.025, bevelEnabled: true, bevelSize: 0.022, bevelThickness: 0.013, bevelSegments: 2,
   }), bladeMat);
+  // Highlight the bevel and shade the steel without a separate material pass.
+  const bladeVertices = blade.geometry.attributes.position;
+  const finish = [];
+  for (let i=0;i<bladeVertices.count;i++) {
+    const x = bladeVertices.getX(i), y = bladeVertices.getY(i), z = bladeVertices.getZ(i);
+    const shine = z > .037 ? .68 - y*1.55 + x*1.3 : z > .025 ? 1.65 : .47;
+    finish.push(shine*.88,shine,shine*1.16);
+  }
+  blade.geometry.setAttribute('color',new T.Float32BufferAttribute(finish,3));
   blade.position.y = 0.27;
   blade.rotation.z = Math.PI;
   heldTool.add(blade);

@@ -12,15 +12,39 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   const grit = document.createElement('canvas');
   grit.width = grit.height = 128;
   const context = grit.getContext('2d');
-  context.fillStyle = '#d1bfae';
-  context.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 4200; i++) {
-    const n = offset => Soil.noise(i, offset, 0, 1539);
-    const value = n(3) > 0.57 ? 238 : 113 + n(7) * 45;
-    context.fillStyle = 'rgba(' + value + ',' + value + ',' + value + ',' + (0.09 + n(7) * 0.25) + ')';
-    context.beginPath();
-    context.ellipse(n(1) * 128, n(2) * 128, 0.45 + n(4) * 2.8, 0.38 + n(5) * 1.5, n(6) * 6.28, 0, 7);
-    context.fill();
+  // Bake seamless mottling and small stone chips once into the existing grit map.
+  const pixels = context.createImageData(128,128);
+  function grain(x,z,step) {
+    const u = x / step, v = z / step;
+    const i = Math.floor(u), j = Math.floor(v), mask = 128 / step - 1;
+    const a = u-i, b = v-j;
+    const sample = (x,z) => Soil.noise(x & mask,z & mask,step,1539)-.5;
+    return (sample(i,j)*(1-a)+sample(i+1,j)*a)*(1-b) +
+      (sample(i,j+1)*(1-a)+sample(i+1,j+1)*a)*b;
+  }
+  for (let z=0;z<128;z++) for (let x=0;x<128;x++) {
+    const tint = grain(x,z,16);
+    const value = 199 + tint*44 + grain(x,z,8)*36 + grain(x,z,4)*38 + grain(x,z,1)*46;
+    const offset = (z*128+x)*4;
+    pixels.data[offset] = value+10;
+    pixels.data[offset+1] = value-4;
+    pixels.data[offset+2] = value-16-tint*22;
+    pixels.data[offset+3] = 255;
+  }
+  context.putImageData(pixels,0,0);
+  for (let i=0;i<320;i++) {
+    const n = offset => Soil.noise(i,offset,0,1539);
+    const x = n(1)*128, y = n(2)*128, size = .55 + n(3)**3*2.35;
+    const tilt = n(4)*Math.PI;
+    for (const dx of [0,x<64?128:-128]) for (const dy of [0,y<64?128:-128]) {
+      if (x+dx < -4 || x+dx > 132 || y+dy < -4 || y+dy > 132) continue;
+      for (let edge=0;edge<2;edge++) {
+        context.fillStyle = edge ? (n(5)<.35?'#ad9278cc':'#ffefd2bf') : '#49302499';
+        context.beginPath();
+        context.ellipse(x+dx,y+dy-edge*size*.48,size,size*.62,tilt,0,Math.PI*2);
+        context.fill();
+      }
+    }
   }
   const texture = new T.CanvasTexture(grit);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
@@ -49,7 +73,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
   const cornerOffsets = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
   // A fixed split shares face diagonals across neighboring cells and chunk boundaries.
   const tetrahedra = [[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
-  const palette = [0xbc8a61, 0xa3684e, 0x855e55, 0x605766, 0x4b4e63].map(hex => new T.Color(hex));
+  const palette = [0xc4946c, 0xb16e52, 0x90655a, 0x716686, 0x525e78].map(hex => new T.Color(hex));
   const color = new T.Color();
   function mineralGeometry(spec, index) {
     const geometry = new T.IcosahedronGeometry(1, 0);
@@ -60,13 +84,14 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     const patina = spec.patina ? new T.Color(spec.patina) : null;
     for (let face = 0; face < attr.count / 3; face++) {
       const hue = Soil.noise(face, index, 5, 65);
-      color.copy(dark).lerp(pale, 0.52 + hue * 0.48);
+      color.copy(dark).lerp(pale, 0.18 + hue * 0.82);
       if (patina && hue < 0.24) color.copy(patina).multiplyScalar(0.82 + hue);
       for (let i = face * 3; i < face * 3 + 3; i++) {
         const x = attr.getX(i), y = attr.getY(i), z = attr.getZ(i);
         const shape = 0.91 + Math.sin(x * 29 + y * 17 + z * 48 + index) * 0.16;
         attr.setXYZ(i, x * shape, y * shape, z * shape);
-        colors.push(color.r, color.g, color.b);
+        const facet = (1.05 + y*.22) * (hue > .8 ? 1.28 : 1);
+        colors.push(color.r*facet, color.g*facet, color.b*facet);
       }
     }
     geometry.computeVertexNormals();
@@ -308,11 +333,12 @@ function makeTerrainMeshes(scene, applySkyExposure) {
       const index = positions.length / 3;
       positions.push(x, y, z);
       normals.push(nx / len, ny / len, nz / len);
-      const layer = Math.max(0, (-y + 0.37 * Math.sin(x * 1.1 + z * 0.8)) / 22);
+      const depth = -y + 0.37 * Math.sin(x * 1.1 + z * 0.8);
+      const layer = Math.max(0,depth / 22);
       color.copy(palette[Math.min(4, Math.floor(layer))]);
       color.lerp(palette[Math.min(4, Math.ceil(layer))], layer % 1);
-      const fleck = 0.94 + (Math.sin(x * 8 + z * 9 + y * 7) * 0.055 + Math.cos(x * 2 - y * 3) * 0.06) *
-        Math.min(1, -y * 3);
+      const band = Math.sin(depth*8 + Math.cos(x*2-z*1.6)*.65);
+      const fleck = 1 + (band*.13 + Math.max(0,band-.65)*.38) * Math.min(1, -y*3);
       const shade = Math.max(0.72, 1 + y * 0.025) * (0.91 + Math.max(0, ny / len) * 0.15);
       if (terrain.rockAt(x,y,z) >= -.045) {
         const vein = Math.sin(x*11+y*18+z*6+Math.sin(z*12)*.7);
