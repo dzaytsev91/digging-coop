@@ -150,8 +150,6 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 .meter-track { width: 14px; height: 65px; position: relative; }
 .meter-track meter { position: absolute; left: 50%; top: 50%; width: 65px; height: 10px; margin: 0; transform: translate(-50%, -50%) rotate(-90deg); }
 #inventory-items { max-height: 55vh; overflow-y: auto; }
-#health::-webkit-meter-optimum-value { background: #ff8478; }
-#health::-moz-meter-bar { background: #ff8478; }
 #fuel::-webkit-meter-optimum-value { background: var(--accent); }
 .supplies { display: grid; gap: 8px; align-content: end; }
 .supplies small { font-size: .67rem; letter-spacing: .05em; }
@@ -300,13 +298,3 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   .supplies { gap: 4px; }
   #open-bag { display: flex; padding: 5px 8px; }
 }
-
-#fallen {
-  position: absolute; inset: 0; z-index: 20; display: grid; place-content: center;
-  text-align: center; padding: 18px; text-shadow: 0 2px 12px #160505;
-  background: radial-gradient(ellipse, #190d0cb8, #380e0bea 86%);
-  animation: fall-impact .16s ease-out;
-}
-#fallen h2 { font-size: clamp(2.6rem, 8vw, 5.5rem); color: #ffcab0; margin: 0; }
-#fallen p { color: #f3ddcb; font-size: clamp(.85rem, 2vw, 1.05rem); margin: 12px 0 0; }
-@keyframes fall-impact { from { opacity: .35; } to { opacity: 1; } }

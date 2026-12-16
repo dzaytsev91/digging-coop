@@ -141,7 +141,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
 
   function roster(room) {
     return [...room.players.values()].filter(player => player.socket?.readyState === WebSocket.OPEN)
-      .map(player => ({...(player.fallenPose ?? player.pose),id:player.id,name:player.name,record:player.state.record}));
+      .map(player => ({...player.pose,id:player.id,name:player.name,record:player.state.record}));
   }
 
   function chooseName(room, player, requested) {
@@ -193,7 +193,6 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     const moved = ['x','y','z','yaw','pitch','vy'].some(key => Math.abs(previous[key]-pose[key]) > 0.0001);
     player.pose = pose;
     player.state.position = pose;
-    if (Number.isFinite(bodyValue.fallDistance)) player.state.fallDistance = Math.max(0,Math.min(400,bodyValue.fallDistance));
     player.state.record = Math.max(player.state.record,-pose.y);
     const tank = rules.jetpackStats(player.state).seconds;
     const fuel = Number.isFinite(bodyValue.fuel) ? Math.max(0,Math.min(tank,bodyValue.fuel)) : player.state.fuel;
@@ -248,23 +247,6 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
       edit(room,{lamp:shared.placedLamps.at(-1)});
       return {status:'ok'};
     }
-    if (action.type === 'land') {
-      if (!action.pose || !Number.isFinite(action.height) || action.height <= 8 || action.height > 400) return {status:'position'};
-      const result = rules.land(state,action.height);
-      if (result.dead) {
-        // Persist the safe spawn immediately, but keep the impact visible to teammates.
-        const impact = player.fallenPose = player.pose;
-        setTimeout(() => {
-          if (player.fallenPose !== impact) return;
-          player.fallenPose = null;
-          room.rosterDirty = true;
-        },rules.respawnMs).unref();
-        player.pose = state.position;
-        room.rosterDirty = true;
-      }
-      persist(room);
-      return {status:'landed',...result};
-    }
     if (action.type === 'rescue') {
       rules.rescue(state);
       player.pose = state.position;
@@ -277,7 +259,6 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
       Math.hypot(x-rules.shop.counterX,z-rules.shop.counterZ)>1.65) return {status:'shop'};
     let changed = false;
     switch (action.type) {
-      case 'medkit': changed = rules.heal(state); break;
       case 'sell': changed = rules.exchange(state)>0; break;
       case 'sell-treasures': changed = rules.exchangeTreasures(state)>0; break;
       case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item); break;
@@ -296,7 +277,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
   }
 
   function applyAction(room, player, action, digTime = Date.now()) {
-    const id = ['dig','land'].includes(action.type) && typeof action.digId === 'string' &&
+    const id = action.type === 'dig' && typeof action.digId === 'string' &&
       /^[a-f0-9]{32}$/.test(action.digId) ? action.digId : null;
     if (id && player.digReceipts.has(id)) return player.digReceipts.get(id);
     const result = act(room,player,action,digTime);
@@ -309,7 +290,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
   }
 
   function syncDigs(room, player, actions) {
-    const valid = actions.slice(0,20).filter(action => ['dig','land'].includes(action?.type) &&
+    const valid = actions.slice(0,20).filter(action => action?.type === 'dig' &&
       typeof action.digId === 'string' && /^[a-f0-9]{32}$/.test(action.digId) &&
       Number.isFinite(action.age) && action.age >= 0);
     valid.sort((a,b) => b.age - a.age);
@@ -318,9 +299,9 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     let rejected = 0;
     for (const action of valid) {
       const gap = action.age - youngest;
-      const result = gap <= 5500 || action.type === 'land' ? applyAction(room,player,action,anchor-gap) : null;
+      const result = gap <= 5500 ? applyAction(room,player,action,anchor-gap) : null;
       if (result?.status === 'blast') break;
-      if (!['dug','ore','capsule','treasure','landed'].includes(result?.status)) rejected++;
+      if (!['dug','ore','capsule','treasure'].includes(result?.status)) rejected++;
     }
     return rejected;
   }

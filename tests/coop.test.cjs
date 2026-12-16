@@ -253,7 +253,7 @@ test('SQLite imports older rooms and keeps excavation and private history after 
   }
 })
 
-test('landing receipts prevent repeated damage and health belongs to one player', async () => {
+test('legacy landing messages cannot cause damage or teleport a player', async () => {
   const server = createCoopServer()
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
   const base = 'http://127.0.0.1:' + server.address().port
@@ -265,25 +265,16 @@ test('landing receipts prevent repeated damage and health belongs to one player'
     const {id} = await one.next('created')
     for (const c of clients) {
       c.send({type:'join',room:id})
-      assert.equal((await c.next('joined')).player.health,100)
+      assert.equal((await c.next('joined')).player.health,undefined)
     }
     const action = {type:'land',height:14,digId:'1'.repeat(32),pose:{...require('../logic.js').spawn,y:-14}}
     one.send({type:'action',id:1,action})
-    assert.equal((await one.next('result')).player.health,70)
-    for (const c of clients) c.send({type:'syncDigs',actions:c===one ? [{...action,age:10}] : []})
-    assert.equal((await one.next('synced')).player.health,70)
-    assert.equal((await two.next('synced')).player.health,100)
-    one.send({type:'action',id:2,action:{...action,digId:'2'.repeat(32),height:22}})
     const {player} = await one.next('result')
-    assert.equal(player.health,100)
-    assert.deepEqual(player.position,require('../logic.js').spawn)
-    const visibleY = async () => {
-      two.send({type:'syncDigs',actions:[]})
-      return (await two.next('synced')).snapshot.players.find(p=>p.id===player.id).y
-    }
-    assert.equal(await visibleY(),-14)
-    await new Promise(resolve=>setTimeout(resolve,1050))
-    assert.equal(await visibleY(),require('../logic.js').spawn.y)
+    assert.equal(player.health,undefined)
+    one.send({type:'syncDigs',actions:[{...action,age:10}]})
+    assert.equal((await one.next('synced')).player.health,undefined)
+    two.send({type:'syncDigs',actions:[]})
+    assert.equal((await two.next('synced')).snapshot.players.find(p=>p.id===player.id).y,-14)
   } finally {
     clients.forEach(c => c.socket.terminate())
     await server.shutdown()
@@ -399,6 +390,7 @@ test('a shared hazard disappears for both players and replay bills the digger on
     miner.send({type:'action',id:1,action})
     const first = await miner.next('result')
     assert.equal(first.result.status,'blast')
+    assert.ok(first.result.bill>=50 && first.result.bill<=200)
     assert.equal(first.player.debt,first.result.bill)
     assert.equal((await peer.next('change')).change.collected,item.id)
     miner.send({type:'pose',pose})
@@ -526,8 +518,8 @@ test('private SQLite edits update the live player once, survive restart and neve
     enqueue.run(id,other.player.id,'set','levels.bag',1)
     enqueue.run(id,other.player.id,'add','cargo.0',12)
     enqueue.run(id,other.player.id,'set','levels.bag',0)
-    enqueue.run(id,player.id,'set','health',81)
-    assert.equal((await again.next('account')).player.health,81)
+    enqueue.run(id,player.id,'set','credits',81)
+    assert.equal((await again.next('account')).player.credits,81)
     assert.equal(db.prepare('SELECT status FROM state_edits WHERE id=7').get().status,'rejected')
     const offline = read.get(id,other.player.id)
     assert.equal(JSON.parse(offline.levels).bag,1)

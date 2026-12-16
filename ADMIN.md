@@ -12,12 +12,12 @@ docker exec depth-signal node --no-warnings state-admin.cjs history ROOM
 
 ```sh
 docker exec depth-signal node --no-warnings state-admin.cjs add ROOM PLAYER credits 10000
-docker exec depth-signal node --no-warnings state-admin.cjs set ROOM PLAYER health 100
+docker exec depth-signal node --no-warnings state-admin.cjs set ROOM PLAYER credits 100
 ```
 
 Команда `add` прибавляет целое число, включая отрицательное. Команда `set` задаёт точное значение. Допустимые поля:
 
-- `credits`, `debt`, `health`, `charge`, `lamps`, `dynamite`
+- `credits`, `debt`, `charge`, `lamps`, `dynamite`
 - `levels.speed`, `levels.radius`, `levels.battery`, `levels.bag`, `levels.jetpack`
 - `cargo.N` и `treasureCargo.N` по индексу с нуля в списке минералов или находок
 

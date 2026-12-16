@@ -84,8 +84,43 @@ test('unobstructed throws land 30 percent farther across different camera angles
     state.dynamite = 1
     const pose = {...game.spawn,pitch,yaw:.7}
     const ball = game.throwDynamite(state,pose,0)
-    game.advanceThrow(state.terrain,ball,3000)
+    // Measure the first contact separately from the slide.
+    for (let step=1;step<=360;step++) {
+      game.advanceThrow(state.terrain,ball,Math.ceil(step*1000/120))
+      if (ball.vy===0) break
+    }
     const distance = Math.hypot(ball.x-pose.x,ball.z-pose.z)
-    assert.ok(Math.abs(distance - previous*1.3)<.01)
+    assert.ok(Math.abs(distance - previous*1.3)<.04)
+    game.advanceThrow(state.terrain,ball,3000)
+    assert.ok(Math.hypot(ball.x-pose.x,ball.z-pose.z)>distance)
+    assert.equal(Math.hypot(ball.vx,ball.vy,ball.vz),0)
   }
+})
+
+test('surface contact preserves motion along walls, slopes and open ledges', () => {
+  const start = {x:0,y:0,z:0,vx:3,vy:0,vz:0,started:0,step:0}
+  const wall = {...start}
+  game.advanceThrow({density:x=>x-.3},wall,550)
+  assert.ok(wall.x<.3 && wall.y < -2)
+  const slope = {density:(x,y)=>-y-.6*x}
+  const sliding = {...start,y:.1,vx:0}
+  game.advanceThrow(slope,sliding,800)
+  assert.ok(sliding.x>.6 && sliding.y<-.3)
+  const resumed = {...start,y:.1,vx:0}
+  for (let t=10;t<=800;t+=10) game.advanceThrow(slope,resumed,t)
+  assert.deepEqual(resumed,sliding)
+  const ledge = {...start,y:.06}
+  game.advanceThrow({density:(x,y)=>x<.18?-y:-1},ledge,600)
+  assert.ok(ledge.x>.18 && ledge.y < -1)
+})
+
+test('a drop on a curved excavation slides to the bottom and falls again when support disappears', () => {
+  const {terrain} = game.createGame(5)
+  terrain.cut({x:0,y:0,z:0,radius:1.4,blast:true})
+  const ball = {started:0,step:0,x:1.25,y:.2,z:0,vx:0,vy:0,vz:0}
+  game.advanceThrow(terrain,ball,1400)
+  assert.ok(Math.abs(ball.x)<.2 && ball.y< -1.25)
+  terrain.cut({x:0,y:-1.4,z:0,radius:1.4,blast:true})
+  game.advanceThrow(terrain,ball,2400)
+  assert.ok(ball.y< -2.6)
 })

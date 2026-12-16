@@ -143,15 +143,13 @@ test('extra detector hazards trigger once on excavation, clear loot and bill onl
   assert.equal(game.excavate(state,{deposit:item}).status,'empty')
   state.cargo[1] = 3
   state.treasureCargo[0] = 2
-  state.health = 12
   state.credits = 40
   state.debt = 8
   const result = game.excavate(state,{point:item,direction:{x:0,y:-1,z:0}})
   assert.equal(result.status,'blast')
-  assert.ok(Number.isInteger(result.bill) && result.bill >= 100 && result.bill <= 5000)
+  assert.ok(Number.isInteger(result.bill) && result.bill >= 50 && result.bill <= 200)
   assert.equal(state.debt,result.bill-40+8)
   assert.equal(state.credits,0)
-  assert.equal(state.health,100)
   assert.deepEqual(state.position,game.spawn)
   assert.equal(game.cargoCount(state)+game.treasureValue(state),0)
   assert.equal(state.charge,47)

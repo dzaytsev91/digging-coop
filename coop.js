@@ -212,10 +212,10 @@ const Coop = (() => {
   }
 
   function action(data) {
-    const replayable = data.type === 'dig' || data.type === 'land';
-    if ((online && !ready(active) && replayable) || (!online && data.type === 'land')) {
+    const replayable = data.type === 'dig';
+    if (online && !ready(active) && replayable) {
       const queued = queueDig(data);
-      if (online) abortConnection?.();
+      abortConnection?.();
       if (queued) return Promise.resolve({result:{status:'queued'}});
     }
     if (!online || !ready(active)) return Promise.reject(new Error('Связь с комнатой потеряна'));

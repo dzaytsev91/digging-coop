@@ -30,14 +30,15 @@ const schema = `
       json_extract(snapshot,'$.shared.found') AS capsules,
       json_extract(snapshot,'$.shared.won') AS won
     FROM rooms;
-  CREATE VIEW IF NOT EXISTS player_state AS
+  DROP VIEW IF EXISTS player_state;
+  CREATE VIEW player_state AS
     SELECT r.id AS room, m.value ->> '$[1].id' AS player, m.value ->> '$[1].name' AS name,
       m.value ->> '$[1].state.credits' AS credits, m.value ->> '$[1].state.debt' AS debt,
-      m.value ->> '$[1].state.health' AS health, m.value ->> '$[1].state.charge' AS charge,
+      m.value ->> '$[1].state.charge' AS charge,
       m.value ->> '$[1].state.lamps' AS lamps, m.value ->> '$[1].state.dynamite' AS dynamite,
       m.value ->> '$[1].state.record' AS record, m.value ->> '$[1].state.levels' AS levels,
       m.value ->> '$[1].state.cargo' AS cargo, m.value ->> '$[1].state.treasureCargo' AS treasures,
-      m.value ->> '$[1].state.fuel' AS fuel, m.value ->> '$[1].state.fallDistance' AS fall_distance,
+      m.value ->> '$[1].state.fuel' AS fuel,
       m.value ->> '$[1].pose' AS position
     FROM rooms r, json_each(r.snapshot,'$.members') m;
   CREATE TABLE IF NOT EXISTS state_edits (
@@ -51,7 +52,7 @@ const schema = `
 
 function corrected(state, {field,operation,amount}) {
   const rules = require('./logic.js');
-  const limits = {credits:1000000, debt:Number.MAX_SAFE_INTEGER, health:100,
+  const limits = {credits:1000000, debt:Number.MAX_SAFE_INTEGER,
     charge:rules.capacity(state,'battery'), lamps:125000, dynamite:1000000};
   const next = {...state};
   let target = next, key = field, max;
@@ -70,7 +71,7 @@ function corrected(state, {field,operation,amount}) {
   } else return {error:'Недоступное поле'};
   const before = target[key];
   const after = operation === 'add' ? before+amount : amount;
-  const min = field === 'health' ? 1 : 0;
+  const min = 0;
   if (!Number.isSafeInteger(after) || after<min || after>max) return {error:'Допустимо от '+min+' до '+max};
   target[key] = after;
   if (rules.cargoCount(next)>rules.capacity(next,'bag')) return {error:'Недостаточно места в рюкзаке'};

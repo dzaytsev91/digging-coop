@@ -122,11 +122,11 @@ function makeFieldEffects(context) {
     tone.stop(now + (capsule ? 0.148 : 0.11));
   }
 
-  // A low landing thump with several short dry cracks, or a blade ringing on stone.
-  function impactBuffer(metal) {
-    const buffer = context.createBuffer(1,Math.round(rate*(metal ? .42 : .34)),rate);
+  // A blade ringing on stone.
+  function impactBuffer() {
+    const buffer = context.createBuffer(1,Math.round(rate*.42),rate);
     const wave = buffer.getChannelData(0);
-    const strikes = metal ? [[0,1],[.019,.28]] : [[0,.85],[.026,1],[.057,.72],[.069,.38],[.112,.29]];
+    const strikes = [[0,1],[.019,.28]];
     for (const [start,level] of strikes) {
       let low = 0, mid = 0;
       const offset = Math.round(start*rate);
@@ -135,18 +135,17 @@ function makeFieldEffects(context) {
         const noise = Math.random()*2-1;
         low += (noise-low)*.085;
         mid += (noise-mid)*.54;
-        const crack = (mid-low)*Math.exp(-t*(metal ? 110 : 85));
-        const body = (low*1.6 + Math.sin(2*Math.PI*(metal ? 182 : 84)*t)*.33)*Math.exp(-t*32);
-        const ring = metal ? .32*Math.sin(2*Math.PI*1140*t)*Math.exp(-t*15) +
-          .18*Math.sin(2*Math.PI*1837*t)*Math.exp(-t*23) + .11*Math.sin(2*Math.PI*3080*t)*Math.exp(-t*39) : 0;
+        const crack = (mid-low)*Math.exp(-t*110);
+        const body = (low*1.6 + Math.sin(2*Math.PI*182*t)*.33)*Math.exp(-t*32);
+        const ring = .32*Math.sin(2*Math.PI*1140*t)*Math.exp(-t*15) +
+          .18*Math.sin(2*Math.PI*1837*t)*Math.exp(-t*23) + .11*Math.sin(2*Math.PI*3080*t)*Math.exp(-t*39);
         wave[i] += level*(1-Math.exp(-t*2400))*(crack+body+ring);
       }
     }
     for (let i=0;i<wave.length;i++) wave[i] = Math.tanh(wave[i]*1.3);
     return buffer;
   }
-  const rockHit = impactBuffer(true);
-  const fallHit = impactBuffer(false);
+  const rockHit = impactBuffer();
 
   function blast() {
     const buffer = context.createBuffer(1, Math.round(rate * .92), rate);
@@ -165,7 +164,6 @@ function makeFieldEffects(context) {
   return {
     blast,
     rock: () => play(rockHit,.42),
-    crunch: () => play(fallHit,.64),
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
     purchase,

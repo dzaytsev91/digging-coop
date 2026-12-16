@@ -37,7 +37,7 @@ const Excavation = (() => {
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
     return {
-      seed, dynamite:0, flights:[], health: 100, fallDistance: 0, terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      seed, dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
     };
@@ -109,10 +109,8 @@ const Excavation = (() => {
     state.treasureCargo.fill(0);
     state.lamps = 0;
     state.dynamite = 0;
-    state.health = 100;
-    state.fallDistance = 0;
     state.position = {...spawn};
-    const bill = 100 + Math.floor(Math.random() * 4901);
+    const bill = 50 + Math.floor(Math.random() * 151);
     const paid = Math.min(state.credits,bill);
     state.credits -= paid;
     state.debt += bill - paid;
@@ -225,7 +223,6 @@ const Excavation = (() => {
   const dynamitePrice = 100;
   const fuseMs = 3000;
   const blastRadius = 1.5;
-  const respawnMs = 1000;
   function buyDynamite(state) {
     if (state.credits < dynamitePrice) return false;
     state.credits -= dynamitePrice;
@@ -245,25 +242,53 @@ const Excavation = (() => {
   function advanceThrow(terrain, ball, now) {
     const elapsed = Math.min(fuseMs,now-ball.started);
     const end = Math.floor(elapsed*120/1000);
-    const solid = (x,y,z) => (Math.abs(x)>edge || Math.abs(z)>edge) ? y<=0 : terrain.density(x,y,z)>0;
+    const density = (x,y,z) => Math.abs(x)>edge || Math.abs(z)>edge ? -y : terrain.density(x,y,z);
+    // Discontinuous density at a cut edge should not override the local slope.
+    const gradient = (a,b,center) => Math.abs(a-b)<.1 ? a-b :
+      2*(Math.abs(a-center)<Math.abs(b-center) ? a-center : center-b);
     while (ball.step < end) {
       ball.step++;
       ball.vy -= gravity/120;
-      const steps = Math.max(1,Math.ceil(Math.abs(ball.vy)/6));
+      const steps = Math.min(16,Math.max(1,Math.ceil(Math.hypot(ball.vx,ball.vy,ball.vz)/6)));
       const dt = 1/(120*steps);
       for (let i=0; i<steps; i++) {
-        const x=ball.x+ball.vx*dt, z=ball.z+ball.vz*dt;
-        if (solid(x,ball.y,ball.z)) ball.vx=0;
-        else ball.x=x;
-        if (solid(ball.x,ball.y,z)) ball.vz=0;
-        else ball.z=z;
-        const y=ball.y+ball.vy*dt;
-        if (solid(ball.x,y+Math.sign(ball.vy)*.055,ball.z)) {
-          if (ball.vy<0) ball.vx=ball.vz=0;
-          ball.vy=0;
+        const x=ball.x+ball.vx*dt, y=ball.y+ball.vy*dt, z=ball.z+ball.vz*dt;
+        const foot = y-.055;
+        const bottom = density(x,foot,z);
+        const top = ball.vy>0 ? density(x,y+.055,z) : -Infinity;
+        if (Math.max(bottom,top)<=0) {
+          ball.x=x; ball.y=y; ball.z=z;
+          continue;
+        }
+        // Remove only the inward component. Gravity keeps pulling along the slope.
+        const h = top>bottom ? y+.055 : foot;
+        const e = .035, penetration = Math.max(bottom,top);
+        let nx = gradient(density(x-e,h,z),density(x+e,h,z),penetration);
+        let ny = gradient(density(x,h-e,z),density(x,h+e,z),penetration);
+        let nz = gradient(density(x,h,z-e),density(x,h,z+e),penetration);
+        const length = Math.hypot(nx,ny,nz);
+        if (length<1e-6) {
+          ball.vx=ball.vy=ball.vz=0;
           break;
         }
-        ball.y=y;
+        nx/=length; ny/=length; nz/=length;
+        const inward = Math.min(0,ball.vx*nx+ball.vy*ny+ball.vz*nz);
+        ball.vx-=nx*inward; ball.vy-=ny*inward; ball.vz-=nz*inward;
+        const speed = Math.hypot(ball.vx,ball.vy,ball.vz);
+        const friction = Math.max(0,1-(.24*Math.max(0,ny)*-inward)/Math.max(speed,1e-6));
+        const drag = friction / (1 + 4*Math.max(0,ny)*dt);
+        ball.vx*=drag; ball.vy*=drag; ball.vz*=drag;
+        // Keep a small clearance on curved surfaces and retry gravity next step.
+        const push = Math.min(.055,penetration*2*e/length+.0001);
+        const px=x+nx*push, py=y+ny*push, pz=z+nz*push;
+        if (density(px,h+ny*push,pz)<=0) {
+          ball.x=px; ball.y=py; ball.z=pz;
+        } else {
+          // A sharp lip can invalidate the tangent. Keep moving along its free axes.
+          if (density(x,ball.y+h-y,ball.z)<=0) ball.x=x;
+          if (density(ball.x,ball.y+h-y,z)<=0) ball.z=z;
+          if (density(ball.x,h,ball.z)<=0) ball.y=y;
+        }
       }
     }
     return elapsed >= fuseMs;
@@ -311,30 +336,7 @@ const Excavation = (() => {
     return creditSale(state, value);
   }
 
-  const medkitPrice = 15;
-  function heal(state) {
-    if (state.health >= 100 || state.credits < medkitPrice) return false;
-    state.credits -= medkitPrice;
-    state.health = Math.min(100, state.health + 50);
-    return true;
-  }
-
-  function land(state, height) {
-    state.fallDistance = 0;
-    const damage = Number.isFinite(height) && height > 8 ?
-      Math.min(state.health, Math.max(1, Math.floor((height - 8) * 5))) : 0;
-    state.health -= damage;
-    const dead = state.health === 0;
-    if (dead) {
-      state.cargo.fill(0);
-      state.health = 100;
-      state.position = {...spawn};
-    }
-    return {damage, dead};
-  }
-
   function rescue(state) {
-    state.fallDistance = 0;
     state.cargo.fill(0);
     state.treasureCargo.fill(0);
     state.charge = 0;
@@ -403,8 +405,6 @@ const Excavation = (() => {
         state.terrain.collect(state.terrain.idAt(moved.x, moved.depth, moved.z));
       });
     }
-    state.health = bounded(data.health, 100) || 100;
-    state.fallDistance = Number.isFinite(data.fallDistance) ? Math.min(400, Math.max(0, data.fallDistance)) : 0;
     state.credits = bounded(data.credits, 1000000);
     state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
     state.debt = bounded(data.debt, Number.MAX_SAFE_INTEGER);
@@ -456,7 +456,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { respawnMs, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue, land, heal, medkitPrice,
+  return { dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, upgradeDepths, shop, spawn, noise, createGame, rescue,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
