@@ -154,6 +154,7 @@ const Excavation = (() => {
       radius,
     };
     edit.shovel = true;
+    edit.strata = true;
     const picked = [];
     let overflow = 0;
     function takeOre(ore) {

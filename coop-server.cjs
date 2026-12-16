@@ -7,7 +7,6 @@ const crypto = require('node:crypto');
 const {WebSocketServer, WebSocket} = require('ws');
 const {files: assets} = require('./web-assets.cjs');
 const rules = require('./logic.js');
-const {oreContact} = require('./terrain.js');
 
 const contents = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8' };
@@ -40,11 +39,6 @@ function aim(terrain, pose, range, depositId) {
     const deposit = terrain.nearby({xMin:origin.x-padding,xMax:origin.x+padding,yMin:origin.y-padding,yMax:origin.y+padding,
       zMin:origin.z-padding,zMax:origin.z+padding}).find(ore => ore.id === depositId);
     if (!deposit || !terrain.isExposed(deposit)) return null;
-    if (deposit.mineral !== undefined) {
-      const contact = oreContact(deposit,origin,direction);
-      if (contact > range || contact > (ground?.clearDistance ?? range)+.025) return null;
-      return {deposit,point:at(contact),direction};
-    }
     const dx = deposit.x-origin.x, dy = deposit.y-origin.y, dz = deposit.z-origin.z;
     const t = dx*direction.x+dy*direction.y+dz*direction.z;
     const deviationSquared = Math.max(0,dx*dx+dy*dy+dz*dz-t*t);

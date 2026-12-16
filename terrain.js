@@ -281,88 +281,6 @@ const Soil = (() => {
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
   }
 
-  // Each outline is a broken slab seen from above. The middle two rings bound a seam.
-  const oreProfiles = [
-    [[-1,-.28],[-.64,-.94],[.49,-1],[1,-.38],[.88,.6],[.26,.98],[-.9,.61]],
-    [[-1,.17],[-.8,-.81],[.14,-1],[.91,-.6],[1,.29],[.58,.78],[-.4,1]],
-    [[-1,-.43],[-.4,-1],[.59,-.76],[1,.03],[.72,.92],[-.43,.75],[-.92,.5]],
-    [[-1,-.09],[-.84,-.64],[.25,-1],[.95,-.5],[1,.54],[-.12,.91],[-.68,.7]],
-  ].map((outline,variant) => {
-    const points = [], faces = [], n = outline.length;
-    for (const [i,[x,z]] of outline.entries()) {
-      const chip = noise(i,variant,7,17);
-      const seam = .46*noise(i,variant,8,31)-.24;
-      const bevel = .58+.38*chip;
-      points.push([x*(.96-.19*chip),-.83-.17*chip,z*.81],
-        [x,seam-.055,z], [x*(.96+.07*chip),seam-.04+.22*chip,z*.96],
-        [x*bevel,.49+.49*chip,z*(1.46-bevel)]);
-    }
-    const bottom = points.push([-.12,-1,0])-1;
-    const top = points.push([.48-variant*.27,1,.23-variant*.13])-1;
-    for (let i=0;i<n;i++) {
-      const a=i*4, b=((i+1)%n)*4;
-      faces.push([bottom,a,b,0],[top,b+3,a+3,4]);
-      for (let j=0;j<3;j++) {
-        faces.push([a+j,a+j+1,b+j,j+1],[b+j,a+j+1,b+j+1,j+1]);
-      }
-    }
-    return {points,faces};
-  });
-
-  const shapes = new WeakMap();
-  function oreShape(ore) {
-    if (shapes.has(ore)) return shapes.get(ore);
-    const {x,y,z,id,radius:r} = ore;
-    const variation = n => noise(id,n,1,307);
-    const bed = Math.floor(-y);
-    const shape = {
-      variant: Math.floor(variation(0)*oreProfiles.length),
-      yaw: .52*Math.sin(bed*.53+x*.18+z*.12)+.23*(variation(1)-.5),
-      tilt: .15*Math.cos(bed*.47+x*.26-z*.16)+.12*(variation(2)-.5),
-      length: r*(1.84+.48*variation(3)), width: r*(.67+.27*variation(4)),
-      height: r*(.42+.18*variation(5)),
-    };
-    shapes.set(ore,shape);
-    return shape;
-  }
-
-  // Match the renderer's YZX rotation so an exposed rim is a valid target on both peers.
-  function oreVertices(ore) {
-    const shape = oreShape(ore);
-    if (shape.vertices) return shape.vertices;
-    const {yaw,tilt,length,height,width,variant} = shape;
-    const c=Math.cos(yaw), s=Math.sin(yaw), u=Math.cos(tilt), v=Math.sin(tilt);
-    shape.vertices = oreProfiles[variant].points.map(([x,y,z]) => {
-      const along = x*length*u-y*height*v;
-      return [ore.x+along*c+z*width*s, ore.y+x*length*v+y*height*u, ore.z-along*s+z*width*c];
-    });
-    return shape.vertices;
-  }
-
-  function oreContact(ore, origin, direction) {
-    const vertices = oreVertices(ore);
-    const {x:dx,y:dy,z:dz} = direction;
-    let nearest = Infinity;
-    // Ray/triangle intersection on demand, only for the one stone selected by the player.
-    for (const [a,b,c] of oreProfiles[oreShape(ore).variant].faces) {
-      const [x,y,z] = vertices[a];
-      const ex=vertices[b][0]-x, ey=vertices[b][1]-y, ez=vertices[b][2]-z;
-      const fx=vertices[c][0]-x, fy=vertices[c][1]-y, fz=vertices[c][2]-z;
-      const px=dy*fz-dz*fy, py=dz*fx-dx*fz, pz=dx*fy-dy*fx;
-      const det=ex*px+ey*py+ez*pz;
-      if (det<1e-10) continue;
-      const tx=origin.x-x, ty=origin.y-y, tz=origin.z-z;
-      const u=(tx*px+ty*py+tz*pz)/det;
-      if (u<-.00001 || u>1.00001) continue;
-      const qx=ty*ez-tz*ey, qy=tz*ex-tx*ez, qz=tx*ey-ty*ex;
-      const v=(dx*qx+dy*qy+dz*qz)/det;
-      if (v<-.00001 || u+v>1.00001) continue;
-      const t=(fx*qx+fy*qy+fz*qz)/det;
-      if (t>=0) nearest=Math.min(nearest,t);
-    }
-    return nearest;
-  }
-
   function bounds(edit, padding = 0) {
     const reach = edit.radius + padding;
     const area = {
@@ -390,22 +308,44 @@ const Soil = (() => {
     const collected = new Set();
     const buckets = new Map();
     const collapsed = new Set();
-    // Each boulder stays inside its four-metre cell, so a density query needs one lookup.
+    // Index tilted slabs in every four-metre cell they overlap.
     const rocks = [], rockCells = [];
     for (let d=1; d<=27; d++) for (let i=-2; i<=2; i++) for (let k=-2; k<=2; k++) {
       if (noise(i,d,k,seed ^ 2053) > .68) continue;
       const jitter = salt => (noise(i,d,k,seed ^ salt)-.5)*1.4;
       const rock = {x:i*4+jitter(511),y:-d*4+jitter(353),z:k*4+jitter(787),
         radius:.76+.42*noise(i,d,k,seed ^ 997)};
-      rockCells[d*25+(i+2)*5+k+2] = rock;
+      const angle = Math.PI*noise(0,d,0,seed ^ 901) + .22*jitter(991);
+      rock.cos = Math.cos(angle);
+      rock.sin = Math.sin(angle);
+      rock.slope = .24*(noise(0,d,0,seed ^ 327)-.5);
       rocks.push(rock);
+      const span = 2.7*rock.radius + .2;
+      for (let u=Math.round((rock.x-span)/4); u<=Math.round((rock.x+span)/4); u++)
+        for (let v=Math.round((rock.z-span)/4); v<=Math.round((rock.z+span)/4); v++)
+          (rockCells[d*49+(u+3)*7+v+3] ??= []).push(rock);
     }
-    function rockAt(x,y,z) {
-      if (y > -2 || Math.abs(x) >= 10 || Math.abs(z) >= 10) return -Infinity;
-      const p = rockCells[Math.round(-y/4)*25+(Math.round(x/4)+2)*5+Math.round(z/4)+2];
-      if (!p) return -Infinity;
-      const dx=x-p.x, dy=y-p.y, dz=z-p.z;
-      return p.radius - Math.sqrt(dx*dx+dy*dy+dz*dz);
+    const ridge = t => Math.abs(t-Math.round(t))-.25;
+    function rockAt(x,y,z,oldCut=false) {
+      if (y > -2 || Math.abs(x) > edge || Math.abs(z) > edge) return -Infinity;
+      const candidates = rockCells[Math.round(-y/4)*49+(Math.round(x/4)+3)*7+Math.round(z/4)+3];
+      if (!candidates) return -Infinity;
+      let solid = -Infinity;
+      for (const p of candidates) {
+        const dx=x-p.x, dy=y-p.y, dz=z-p.z, r=p.radius;
+        const u=dx*p.cos+dz*p.sin, v=dz*p.cos-dx*p.sin;
+        const h=dy-u*p.slope;
+        if (Math.abs(h)>.8 || Math.abs(v)>1.45*r || Math.abs(u)>2.55*r) continue;
+        // Intersect fractured ends, bevels and uneven bedding planes.
+        const chip = .44*ridge(1.7*u+.8*v+p.x)+.21*ridge(3*v-1.1*h);
+        const face = .46*r-Math.abs(h+.11*ridge(u+2*v))+.18*ridge(1.2*u-.6*v+p.z);
+        let slab = Math.min(face,2.25*r-Math.abs(u),2.1*r-Math.abs(u+.29*v)+chip,
+          .88*r-Math.abs(v-.09*u)+chip,1.74*r-.55*Math.abs(u)-Math.abs(v)-.6*Math.abs(h)+chip);
+        // Old shovel strokes already cleared everything outside the former sphere.
+        if (oldCut) slab=Math.min(slab,r-Math.sqrt(dx*dx+dy*dy+dz*dz));
+        solid=Math.max(solid,slab);
+      }
+      return solid;
     }
     const support = supportGraph(density);
     let indexedCuts = 0;
@@ -516,8 +456,7 @@ const Soil = (() => {
         const reach = radius * 0.75;
         const attached = directions.some(([dx, dy, dz]) =>
           density(x + dx * reach, y + dy * reach, z + dz * reach) > 0);
-        // A narrow slab can be clear even when the former round core touches a wall.
-        if (!attached || !oreVertices(ore).some(([px,py,pz])=>density(px,py,pz)>0)) {
+        if (!attached) {
           collect(ore.id);
           onLoose?.(ore);
         }
@@ -586,7 +525,7 @@ const Soil = (() => {
       let solid = -y;
       const edits = buckets.get(key(chunk(x), chunk(y), chunk(z)));
       if (!edits || bedrock(x, y, z) >= 0.04) return solid;
-      let rock;
+      let rock, oldRock;
       for (const edit of edits) {
         const dx = x - edit.x, dy = y - edit.y, dz = z - edit.z;
         if (Math.abs(dx) > edit.radius + 0.2 || Math.abs(dy) > edit.radius + 0.2 ||
@@ -609,7 +548,10 @@ const Soil = (() => {
         const blend = Math.max(0, 0.24 - Math.abs(solid - distance));
         const carved = Math.min(solid, distance) - blend * blend / 0.96;
         // Never refill a previous explosion or a tunnel from a pre-rock save.
-        solid = edit.shovel ? Math.min(solid, Math.max(carved, rock ??= rockAt(x,y,z))) : carved;
+        if (edit.shovel) {
+          const barrier = edit.strata ? (rock ??= rockAt(x,y,z)) : (oldRock ??= rockAt(x,y,z,true));
+          solid = Math.min(solid, Math.max(carved, barrier));
+        } else solid = carved;
       }
       return Math.min(-y, Math.max(solid, bedrock(x, y, z)));
     }
@@ -645,10 +587,6 @@ const Soil = (() => {
 
     function isExposed(deposit) {
       const { x, y, z, radius } = deposit;
-      if (deposit.mineral !== undefined) {
-        if (density(x,y,z)<0) return true;
-        return oreVertices(deposit).some(([px,py,pz])=>density(px,py,pz)<-.005);
-      }
       return density(x, y, z) < 0 ||
         directions.some(([dx, dy, dz]) => density(x + dx * radius, y + dy * radius, z + dz * radius) < -0.015);
     }
@@ -656,7 +594,7 @@ const Soil = (() => {
     return { cuts, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { oreProfiles, oreShape, oreContact, size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

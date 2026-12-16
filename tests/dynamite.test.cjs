@@ -61,8 +61,9 @@ test('a falling throw lands on exposed rock and breaks it without piercing the w
   const state = game.createGame(5)
   const {terrain} = state
   const p = terrain.rocks.find(r=> Math.abs(r.x)<2 && Math.abs(r.z)<2)
-  const top = p.y+p.radius
-  for (let y=top+.6; y<0; y+=.8) terrain.cut({x:p.x,y,z:p.z,radius:1,shovel:true})
+  let top = p.y
+  while (terrain.rockAt(p.x,top,p.z)>0) top+=.001
+  for (let y=top+.6; y<0; y+=.8) terrain.cut({x:p.x,y,z:p.z,radius:1,shovel:true,strata:true})
   state.dynamite=1
   const ball = game.throwDynamite(state,{x:p.x,y:top+.16,z:p.z,yaw:0,pitch:-Math.PI/2},0)
   ball.id='flight'
@@ -71,7 +72,7 @@ test('a falling throw lands on exposed rock and breaks it without piercing the w
   const loaded = game.restore(game.serialize(state))
   const resumed = loaded.flights[0]
   assert.equal(game.advanceThrow(loaded.terrain,resumed,3000),true)
-  assert.ok(resumed.y>=top && resumed.y<top+.13)
+  assert.ok(Math.abs(terrain.rockAt(resumed.x,resumed.y-.055,resumed.z))<.005)
   game.detonate(loaded,resumed)
   assert.ok(loaded.terrain.density(p.x,top-.25,p.z)<0)
   game.detonate(loaded,{x:p.x,y:-111.97,z:p.z})
@@ -123,4 +124,18 @@ test('a drop on a curved excavation slides to the bottom and falls again when su
   terrain.cut({x:0,y:-1.4,z:0,radius:1.4,blast:true})
   game.advanceThrow(terrain,ball,2400)
   assert.ok(ball.y< -2.6)
+})
+
+test('hard strata extend past the old sphere without refilling saved tunnels', () => {
+  const t = game.createGame(5).terrain
+  const p = t.rocks.find(r=> Math.abs(r.x)<2 && Math.abs(r.z)<2)
+  const reach = 1.45*p.radius
+  const a = {x:p.x+p.cos*reach, y:p.y+p.slope*reach, z:p.z+p.sin*reach}
+  assert.ok(t.rockAt(a.x,a.y,a.z)>0)
+  assert.ok(t.rockAt(p.x,p.y+.8*p.radius,p.z)<0)
+  t.cut({...a,radius:.55,shovel:true,strata:true})
+  assert.ok(t.density(a.x,a.y,a.z)>0)
+  const old = game.createGame(5).terrain
+  old.cut({...a,radius:.55,shovel:true})
+  assert.ok(old.density(a.x,a.y,a.z)<0)
 })
