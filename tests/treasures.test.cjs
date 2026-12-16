@@ -18,8 +18,8 @@ test('rare finds are deterministic, buried, and the detector responds to distanc
   assert.ok(facing.strength > away.strength + 30)
   assert.ok(game.detectorInterval(facing.distance,facing.facing) <
     game.detectorInterval(away.distance,away.facing))
-  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.751},{x:0,y:0,z:-1}))
-  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+4.753},{x:0,y:0,z:-1}),null)
+  assert.ok(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+5.464},{x:0,y:0,z:-1}))
+  assert.equal(game.detectTreasure(state,{x:find.x,y:find.y,z:find.z+5.465},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:0.5,y:1.68,z:4.7},{x:0,y:0,z:-1}),null)
   assert.equal(game.detectTreasure(state,{x:70,y:20,z:0},{x:0,y:0,z:-1}),null)
 })
@@ -32,7 +32,8 @@ test('found treasure survives a reload, pays separately and cannot be sold again
   assert.equal(game.excavate(state,{deposit:find}).status,'treasure')
   const restored = game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
   const point = {x:find.x,y:find.y,z:find.z+1}
-  assert.equal(game.detectTreasure(restored,point,{x:0,y:0,z:-1}),null)
+  assert.ok(restored.terrain.collected.has(find.id))
+  assert.ok(game.detectTreasure(restored,point,{x:0,y:0,z:-1}).distance > 5)
   assert.equal(game.exchange(restored),0)
   assert.equal(game.exchangeTreasures(restored),game.treasures[find.treasure].value)
   assert.equal(game.exchangeTreasures(restored),0)
@@ -105,15 +106,15 @@ test('an out-of-range artifact does not mask a capsule within its extended radiu
   const state = game.createGame(5)
   const origin = {x:0,y:0,z:0}
   const aim = {x:1,y:0,z:0}
-  const artifact = {id:1,x:4.753,y:0,z:0,treasure:0}
-  const capsule = {id:2,x:5.279,y:0,z:0,capsule:0}
+  const artifact = {id:1,x:5.465,y:0,z:0,treasure:0}
+  const capsule = {id:2,x:6.071,y:0,z:0,capsule:0}
   state.terrain.detectorTargets.splice(0,Infinity,artifact,capsule)
   assert.equal(game.detectTreasure(state,origin,aim).capsule,true)
-  capsule.x = 5.281
+  capsule.x = 6.073
   assert.equal(game.detectTreasure(state,origin,aim),null)
-  artifact.x = 4.751
+  artifact.x = 5.464
   assert.equal(game.detectTreasure(state,origin,aim).capsule,false)
-  assert.equal(game.detectorInterval(4.752,1,false),game.detectorInterval(5.28,1,true))
+  assert.equal(game.detectorInterval(5.4648,1,false),game.detectorInterval(6.072,1,true))
 })
 
 test('ten seeds have 5 percent more detectable artifacts, without changing capsule count', () => {

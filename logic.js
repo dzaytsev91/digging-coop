@@ -48,8 +48,8 @@ const Excavation = (() => {
 
   const treasureValue = state => state.treasureCargo.reduce((sum, amount, index) => sum + amount * treasures[index].value, 0);
 
-  const capsuleRange = 5.28;
-  const artifactRange = 4.752;
+  const capsuleRange = 6.072;
+  const artifactRange = 5.4648;
   const shovelReach = 3.21425;
 
   function traceGround(terrain, origin, direction, range) {
