@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.52">
+  <meta name="game-release" content="7.53">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.47">
+  <link rel="stylesheet" href="style.css?v=7.53">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="terrain.js?v=7.51"></script>
-  <script defer src="logic.js?v=7.52"></script>
+  <script defer src="logic.js?v=7.53"></script>
   <script defer src="terrain-mesh.js?v=7.51"></script>
   <script defer src="daylight.js?v=7.37"></script>
   <script defer src="field-samples.js?v=7.28"></script>
   <script defer src="effects.js?v=7.45"></script>
   <script defer src="world.js?v=7.44"></script>
   <script defer src="coop.js?v=7.45"></script>
-  <script defer src="game.js?v=7.49"></script>
+  <script defer src="game.js?v=7.53"></script>
 </head>
 <body>
   <main id="game">
@@ -54,6 +54,10 @@
         <span id="blast-payment"></span>
       </aside>
       <div id="throw-timer" hidden></div>
+      <div id="discovery" role="status" hidden>
+        <small>Новый минерал</small>
+        <strong id="discovery-name"></strong>
+      </div>
       <div id="notice" role="status"></div>
       <div id="prompt"></div>
       <div class="instrument depth">

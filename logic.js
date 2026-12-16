@@ -36,7 +36,7 @@ const Excavation = (() => {
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
     return {
-      seed, dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      seed, discovered:[], dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
     };
@@ -177,6 +177,10 @@ const Excavation = (() => {
     const lampsChanged = removeUnsupportedLamps(state);
     if (buried && terrain.density(buried.x,buried.y,buried.z) <= 0) {
       return {...blast(state,buried),area,lampsChanged};
+    }
+    for (const index of picked) {
+      const key = minerals[index].key;
+      if (!state.discovered.includes(key)) state.discovered.push(key);
     }
     return { status: deposit ? 'ore' : 'dug', index: deposit?.mineral, area, lampsChanged, picked, overflow };
   }
@@ -452,6 +456,7 @@ const Excavation = (() => {
     state.cargo = minerals.map(({key}, index) => {
       const previousIndex = data.version < 4 ? legacyCargo.indexOf(key) : index;
       const amount = bounded(data.cargo?.[previousIndex], remaining);
+      if (amount || (Array.isArray(data.discovered) && data.discovered.includes(key))) state.discovered.push(key);
       remaining -= amount;
       return amount;
     });

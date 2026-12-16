@@ -172,3 +172,18 @@ test('directly digging a partly exposed hazard triggers it even with a full bag'
   assert.equal(state.debt,0)
   assert.equal(game.cargoCount(state),0)
 })
+
+test('mineral discoveries belong to the miner and survive sales and reloads', () => {
+  const state = game.createGame(5)
+  const other = game.createGame(5,state.terrain)
+  const ore = state.terrain.depositAt(0,0,0)
+  game.excavate(state,{point:{x:ore.x,y:0,z:ore.z},direction:{x:0,y:-1,z:0}})
+  assert.equal(game.excavate(state,{deposit:ore}).status,'ore')
+  assert.deepEqual(state.discovered,['stone'])
+  assert.deepEqual(other.discovered,[])
+  const old = game.serialize(state)
+  delete old.discovered
+  assert.deepEqual(game.restore(old).discovered,['stone'])
+  game.exchange(state)
+  assert.deepEqual(game.restore(game.serialize(state)).discovered,['stone'])
+})

@@ -32,6 +32,31 @@
   let digRequested = false;
   let swing = null;
   let noticeUntil = 0;
+  let knownMinerals = Coop.room ? null : new Set(state.discovered);
+  const discoveries = [];
+  let discoveryUntil = 0;
+
+  function checkDiscoveries(keys) {
+    if (!knownMinerals) knownMinerals = new Set(keys);
+    for (const key of keys) {
+      if (knownMinerals.has(key)) continue;
+      knownMinerals.add(key);
+      const ore = rules.minerals.find(item => item.key === key);
+      if (ore) discoveries.push(ore);
+    }
+  }
+
+  function showDiscovery(now) {
+    if (now < discoveryUntil) return;
+    const ore = discoveries.shift();
+    ui.discovery.hidden = !ore;
+    if (!ore) return;
+    ui.discovery.style.setProperty('--ore',ore.color);
+    ui['discovery-name'].textContent = ore.name;
+    ui.discovery.animate([{opacity:0,translate:'0 -8px'},{opacity:1,translate:'0 0',offset:.09},
+      {opacity:1,offset:.83},{opacity:0}],{duration:3500});
+    discoveryUntil = now + 3500;
+  }
   let kick = 0;
   let stride = 0;
   let target = null;
@@ -92,6 +117,10 @@
 
   function accountFromRoom(account) {
     for (const key of ['credits','debt','cargo','treasureCargo','levels','charge','lamps']) state[key] = account[key];
+    if (account.discovered) {
+      state.discovered = account.discovered;
+      checkDiscoveries(account.discovered);
+    }
     state.dynamite = account.dynamite ?? 0;
     state.record = Math.max(state.record, account.record);
   }
@@ -818,6 +847,7 @@
       }
       else fieldEffects?.pick(result.status !== 'ore' || result.index >= 2);
     }
+    if (!Coop.room) checkDiscoveries(state.discovered);
     const picked = result.picked ?? (result.status === 'ore' ? [result.index] : []);
     if (picked.length || result.overflow) {
       const counts = new Map();
@@ -978,6 +1008,7 @@
       ui.target.textContent = targetLit ? label(target) : '';
       ui.cut.hidden = !swing;
       if (swing) ui.cut.firstElementChild.style.width = progress * 100 + '%';
+      if (discoveries.length || !ui.discovery.hidden) showDiscovery(now);
       ui.notice.hidden = now > noticeUntil;
       if (now - lastHud >= 100) {
         drawHud();
@@ -1097,6 +1128,9 @@
     blastAck = undefined;
     ui['blast-report'].hidden = true;
     state = rules.createGame(state.seed);
+    knownMinerals = new Set();
+    discoveries.length = discoveryUntil = 0;
+    ui.discovery.hidden = true;
     dayStartedAt = null;
     world.updateGround(state.terrain);
     world.setLamps(state.placedLamps);

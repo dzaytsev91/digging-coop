@@ -298,3 +298,17 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   .supplies { gap: 4px; }
   #open-bag { display: flex; padding: 5px 8px; }
 }
+
+#discovery {
+  position: absolute; top: 19%; left: 50%; transform: translateX(-50%);
+  padding: 10px 24px 11px 59px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 12px; pointer-events: none;
+  box-shadow: 0 6px 24px #0004; white-space: nowrap;
+}
+#discovery::before {
+  content: ""; position: absolute; left: 17px; top: calc(50% - 14px);
+  width: 28px; height: 28px; background: linear-gradient(125deg,#fff7 30%,transparent 31% 62%,#0004 63%),var(--ore);
+  clip-path: polygon(8% 30%,42% 0,87% 14%,100% 65%,62% 100%,12% 83%);
+}
+#discovery small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: var(--accent); }
+#discovery strong { font-size: 19px; }
