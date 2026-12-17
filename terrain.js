@@ -105,7 +105,7 @@ const Soil = (() => {
   }
 
   const minerals = [
-    { key: 'stone', name: 'Камень', value: 1, color: '#b7b1a3', dark: '#635f5b' },
+    { key: 'stone', name: 'Камень', value: 2, color: '#b7b1a3', dark: '#635f5b' },
     { key: 'coal', name: 'Уголь', value: 2, color: '#665f70', dark: '#25232e' },
     { key: 'copper', name: 'Медь', value: 10, color: '#ffac76', dark: '#874d3b', patina: '#579886' },
     { key: 'iron', name: 'Железо', value: 5, color: '#b28a79', dark: '#614450' },
@@ -314,11 +314,17 @@ const Soil = (() => {
     return area;
   }
 
+  // Base cells per ten-metre band, before the extra stone and coal grid.
+  const oreRates = [.6643182, .6643182 * .7, .37, .40, .36, .30, .24, .19, .16, .14, .125, .12];
   function depositChance(depth) {
+    return oreRates[Math.min(oreRates.length-1, Math.floor(depth / 10))];
+  }
+
+  function legacyChance(depth) {
     return 0.6643182 * 0.7 ** Math.floor(depth / 10);
   }
 
-  function create(seed, capsules) {
+  function create(seed, capsules, additions) {
     const cuts = [];
     const collected = new Set();
     const buckets = new Map();
@@ -395,6 +401,7 @@ const Soil = (() => {
       if (capsule) detectorTargets.push(deposit);
     }
 
+    const pending = [];
     for (let depth = 0; depth < layers - 1; depth++) {
       const band = bandAtDepth(depth);
       // The old vein footprint fixes deposit IDs in existing rooms, independent of the new mix.
@@ -403,6 +410,7 @@ const Soil = (() => {
       const guaranteed = depth < 2 ? 20 : veinLength;
       const cells = 23 * 23;
       const chance = (depositChance(depth) * cells - guaranteed) / (cells - guaranteed);
+      const previous = (legacyChance(depth) * cells - guaranteed) / (cells - guaranteed);
       const veinZ = noise(0,depth,0,seed ^ 731) < 0.5 ? -6 : 6;
       const veinX = Math.floor(noise(0,depth,0,seed ^ 439) * (24 - veinLength)) - 11;
       const early = earlyMinerals.filter(ore => depth < ore.usualDepth);
@@ -414,7 +422,9 @@ const Soil = (() => {
           if (roll >= chance && !starterVein && !guideVein) continue;
           const mix = noise(x, depth, z, seed ^ 0x7f4a7c13);
           const rare = guideVein ? undefined : earlyMineralAt(noise(x, depth, z, seed ^ 0x2be2a5c9), early);
-          addDeposit(x, depth, z, { mineral: rare ?? ordinaryMineral(band,mix) });
+          const mineral = rare ?? ordinaryMineral(band,mix);
+          if (roll >= previous && !starterVein && !guideVein) pending.push({x,depth,z,mineral});
+          else addDeposit(x,depth,z,{mineral});
         }
       }
     }
@@ -453,6 +463,18 @@ const Soil = (() => {
       }
     });
 
+    // Place additions after hazards so old mine locations never move.
+    const addedIds = additions && new Set();
+    for (const {x,depth,z,mineral} of pending) {
+      const id = idAt(x,depth,z);
+      if (deposits.has(id)) continue;
+      addDeposit(x,depth,z,{mineral});
+      if (additions) {
+        additions.push(deposits.get(id));
+        addedIds.add(id);
+      }
+    }
+
     // Keep base cells and treasure IDs stable. Shift a second grid by a different
     // whole-cell offset per layer so extra finds also reach sparse parts of the mine.
     const shifted = (v, d, salt) => (v + 11 + Math.floor(23 * noise(0,d,0,seed ^ salt))) % 23 - 11;
@@ -467,6 +489,7 @@ const Soil = (() => {
       const y = d === 0 ? -.38-.12*noise(x,d,z,seed ^ 913) : -d-.27-.46*noise(x,d,z,seed ^ 913);
       extras.set(id,{id,mineral:ore.mineral,x:x+offset(743),z:z+offset(159),y,
         radius:.21+.035*noise(x,d,z,seed ^ 643)});
+      if (addedIds?.has(ore.id)) additions.push(extras.get(id));
     }
 
     function depositAt(x, depth, z) {

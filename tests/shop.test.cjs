@@ -25,7 +25,7 @@ test('recharge costs rubles and a capacity purchase does not refill the battery'
   const balance = state.credits
   assert.ok(game.recharge(state))
   assert.equal(state.charge, game.capacity(state, 'battery'))
-  assert.equal(state.credits, balance - game.rechargePrice(state))
+  assert.equal(state.credits, balance - 10)
   assert.equal(game.recharge(state), false)
 })
 
@@ -34,11 +34,11 @@ test('an emergency charge creates a debt on an empty battery and sales repay it 
   state.charge = 0
   assert.equal(game.recharge(state), false)
   assert.ok(game.recharge(state, true))
-  assert.equal(state.debt, game.rechargePrice(state))
+  assert.equal(state.debt, 8)
   state.cargo[1] = 6
   game.exchange(state)
   assert.equal(state.debt, 0)
-  assert.equal(state.credits, 12 - game.rechargePrice(state))
+  assert.equal(state.credits, 12 - 8)
 })
 
 test('old shovel levels migrate to independent upgrades without reseting the balance', () => {
@@ -99,4 +99,18 @@ test('recharge scales with capacity and only the unpaid amount becomes debt', ()
     assert.equal(state.credits, 0)
     state.debt = 0
   }
+})
+
+test('a top-up bills only missing energy, with a one ruble minimum', () => {
+  const state = game.createGame(5)
+  state.levels.battery = 2
+  state.charge = 57
+  state.credits = 5
+  assert.equal(game.rechargePrice(state),5)
+  assert.equal(game.fullRechargePrice(state),14)
+  assert.ok(game.recharge(state))
+  assert.equal(state.credits,0)
+  assert.equal(game.rechargePrice(state),0)
+  state.charge--
+  assert.equal(game.rechargePrice(state),1)
 })

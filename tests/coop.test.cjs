@@ -435,7 +435,7 @@ test('two miners share one timed throw and a reconnect sees the same crater', as
     await peer.next('joined')
     miner.send({type:'action',id:1,action:{type:'buy-dynamite',pose}})
     const purchase = await miner.next('result')
-    assert.equal(purchase.player.credits,0)
+    assert.equal(purchase.player.credits,50)
     assert.equal(purchase.player.dynamite,1)
     miner.send({type:'action',id:2,action:{type:'throw',pose:game.spawn}})
     assert.equal((await miner.next('result')).player.dynamite,0)

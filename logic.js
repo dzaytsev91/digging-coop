@@ -242,7 +242,7 @@ const Excavation = (() => {
     return removed;
   }
 
-  const dynamitePrice = 100;
+  const dynamitePrice = 50;
   const fuseMs = 3000;
   const blastRadius = 1.5;
   function buyDynamite(state) {
@@ -366,9 +366,14 @@ const Excavation = (() => {
     state.position = {...spawn};
   }
 
-  function rechargePrice(state, level = state.levels.battery) {
+  function fullRechargePrice(state, level = state.levels.battery) {
     const capacities = upgrades.battery.values;
     return Math.round(baseRechargePrice * capacities[level] / capacities[0]);
+  }
+
+  function rechargePrice(state) {
+    const limit = capacity(state, 'battery');
+    return Math.ceil(fullRechargePrice(state) * (limit - state.charge) / limit);
   }
 
   function recharge(state, allowDebt = false) {
@@ -397,12 +402,14 @@ const Excavation = (() => {
 
   function serialize(state) {
     const { terrain, ...progress } = state;
-    return { version: 7, ...progress, cuts: terrain.cuts, collected: [...terrain.collected] };
+    return { version: 7, oreVersion: 2, ...progress, cuts: terrain.cuts, collected: [...terrain.collected] };
   }
 
   function restore(data, sharedTerrain, {fromServer=false} = {}) {
     if (![1, 2, 3, 4, 5, 6, 7].includes(data?.version) || !Number.isInteger(data.seed)) return createGame();
-    const state = createGame(data.seed, sharedTerrain);
+    const migrateOre = !sharedTerrain && !fromServer && !data.oreVersion && (data.cuts?.length || data.removed?.length);
+    const additions = migrateOre ? [] : undefined;
+    const state = createGame(data.seed, migrateOre ? soil.create(data.seed,capsules,additions) : sharedTerrain);
     const bounded = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(0, value)) : 0;
     for (const item of Object.keys(upgrades)) state.levels[item] = bounded(data.levels?.[item], upgrades[item].costs.length);
     if (data.version < 5) {
@@ -437,6 +444,12 @@ const Excavation = (() => {
         const moved = capsules[index];
         state.terrain.collect(state.terrain.idAt(moved.x, moved.depth, moved.z));
       });
+    }
+    // Never materialize new deposits in previously opened tunnels.
+    if (additions) {
+      for (const ore of additions) {
+        if (state.terrain.isExposed(ore)) state.terrain.collect(ore.id);
+      }
     }
     state.credits = bounded(data.credits, 1000000);
     state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
@@ -491,7 +504,7 @@ const Excavation = (() => {
   }
 
   return { lavaExposure, lavaDeath, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
-    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
+    capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, fullRechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 
 if (typeof module !== 'undefined') module.exports = Excavation;

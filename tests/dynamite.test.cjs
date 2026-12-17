@@ -2,9 +2,9 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const game = require('../logic.js')
 
-test('a purchase costs 100 and a single throw follows gravity, lands and lasts three seconds', () => {
+test('a purchase costs 50 and a single throw follows gravity, lands and lasts three seconds', () => {
   const state = game.createGame(5)
-  state.credits = 99
+  state.credits = 49
   assert.equal(game.buyDynamite(state),false)
   state.credits++
   assert.equal(game.buyDynamite(state),true)

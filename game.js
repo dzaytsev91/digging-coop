@@ -540,7 +540,7 @@
       button.className = 'secondary';
       const range = value => value(level) + (price === undefined ? '' : ' → ' + value(targetLevel));
       info.textContent = range(n => upgrade.values[n].toLocaleString('ru')) + ' ' + upgrade.unit;
-      if (item === 'battery') info.textContent += ' · Зарядка ' + range(n => rules.rechargePrice(state,n)) + ' ₽';
+      if (item === 'battery') info.textContent += ' · Полная зарядка ' + range(n => rules.fullRechargePrice(state,n)) + ' ₽';
       if (item === 'jetpack') {
         const duration = n => (rules.jetpackStats(state,n).seconds / rules.jetpackBurnRate)
           .toLocaleString('ru', { maximumFractionDigits: 1 });
@@ -915,7 +915,7 @@
   let throwing = false;
   async function throwDynamite() {
     if (screen !== 'play' || throwing) return;
-    if (!state.dynamite) return notify('Купи динамит в магазине за 100 ₽');
+    if (!state.dynamite) return notify('Купи динамит в магазине за ' + rules.dynamitePrice + ' ₽');
     if (Coop.room) {
       if (!coopOnline) return notify('Дождись подключения к комнате');
       throwing = true;

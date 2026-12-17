@@ -5,7 +5,7 @@ const game = require('../logic.js')
 test('sale values preserve relative prices for shared ores and reward late gems', () => {
   const values = Object.fromEntries(game.minerals.map(m=>[m.key,m.value]))
   assert.deepEqual(['stone','coal','iron','copper','silver','gold','platinum','diamond'].map(k=>values[k]),
-    [1,2,5,10,20,50,100,250])
+    [2,2,5,10,20,50,100,250])
   const gems = ['platinum','ruby','opal','amethyst','sapphire','emerald','diamond'].map(k=>values[k])
   assert.ok(gems.every((price,i)=>!i || price>gems[i-1]))
 })
@@ -72,7 +72,7 @@ test('cargo from before mineral bands preserves its mineral types and quantities
   assert.equal(game.cargoCount(state), 4)
 })
 
-test('base mineral density drops by 30 percent each ten metres and stone thins out', () => {
+test('base density matches the expedition budget and stone thins out', () => {
   const counts = Array(12).fill(0)
   const stones = Array(12).fill(0)
   for (let seed=1; seed<=20; seed++) {
@@ -88,10 +88,10 @@ test('base mineral density drops by 30 percent each ten metres and stone thins o
   }
   assert.ok(stones[0] > stones[1] && stones[1] > stones[2] && stones[2] > 0)
   assert.equal(stones[3], 0)
-  counts[11] *= 5 // Only two diggable metres in the last band.
-  for (let band=1; band<counts.length; band++) {
-    const ratio = counts[band] / counts[band-1]
-    assert.ok(Math.abs(ratio - 0.7) < 0.08, 'band ' + band + ': ' + ratio)
+  const target = [.6643,.465,.37,.40,.36,.30,.24,.19,.16,.14,.125,.12]
+  for (const [band,chance] of target.entries()) {
+    const cells = 20 * 529 * (band === 11 ? 2 : 10)
+    assert.ok(Math.abs(counts[band]/cells-chance)<.012, 'band '+band)
   }
 })
 
@@ -114,4 +114,18 @@ test('each layer doubles only stone and coal, with separately collectible extra 
   }
   t.collect(extra.id)
   assert.ok(game.restore(game.serialize(state)).terrain.collected.has(extra.id))
+})
+
+test('old tunnels exclude added exposed ore and retain original hazards', () => {
+  const t = game.createGame(5).terrain
+  assert.deepEqual(t.hazards.map(o=>o.id),[8593,21416,36751,51829,69430])
+  const ore = t.depositAt(-5,100,-2)
+  assert.ok(ore)
+  const cut = {x:ore.x,y:ore.y+.42,z:ore.z,radius:.4}
+  const old = game.restore({version:7,seed:5,cuts:[cut]})
+  assert.equal(old.terrain.depositAt(-5,100,-2),undefined)
+  t.cut(cut)
+  assert.ok(t.isExposed(ore))
+  const current = game.restore(game.serialize({...game.createGame(5),terrain:t}))
+  assert.equal(current.terrain.depositAt(-5,100,-2).id,ore.id)
 })
