@@ -48,18 +48,38 @@ function makeLava(seed, noise, density) {
       const start=b;
       while (!lip && source.y+b*.22> -111.8 && empty(a,b-.5,c) && empty(a,b-1,c)) b--;
       const id=(b*256+a)*256+c;
-      if (seen.has(id)) return;
+      if (seen.has(id)) {
+        // The bottom may already have been visited from below. A connected
+        // sheet can still pass over it at the upstream water level.
+        if (parent?.rim && !lip && b<start && start-b<=2 && parent.flat<8) {
+          addRim(a,start,c,parent,parent.delay+70,parent.flat+1);
+        }
+        return;
+      }
       seen.add(id);
       const flat=parent && b===start ? parent.flat+1 : 0;
       const arrival=parent ? parent.delay+70 : 0;
       const delay=arrival+fallTime(start-b);
       queue.push({a,b,c,start,parent,lip,flat,delay,arrival});
     }
+    // When a small hollow fills, the incoming stream can cross its rim.
+    // Keep this surface temporary and never raise it above the inlet.
+    const rims=new Set();
+    function addRim(a,b,c,parent,arrival,flat) {
+      const id=(b*256+a)*256+c;
+      if (rims.has(id)) return;
+      rims.add(id);
+      queue.push({a,b,c,start:b,parent,rim:true,flat,delay:arrival,arrival});
+    }
     land(0,0,0,null);
     for (let i=0;i<queue.length && i<2048;i++) {
       const node=queue[i], {a,b,c,flat,lip}=node;
-      // A descent renews the lateral search. No upward neighbour is ever added.
+      // Explore the lower route first, then test for an overflow outlet.
       if (flat>=8) continue;
+      if (b<node.start) {
+        const rise=Math.min(2,node.start-b);
+        addRim(a,b+rise,c,node,node.delay+300*rise,node.parent?.flat ?? 0);
+      }
       for (const [da,dc] of sides) {
         const u=a+da,w=c+dc;
         const open=empty(u,b,w);
@@ -71,7 +91,7 @@ function makeLava(seed, noise, density) {
       }
     }
     const lowest=queue.reduce((best,p)=>!p.lip && p.b<best.b ? p : best);
-    const bottom=queue.filter(p=>!p.lip && p.b===lowest.b);
+    const bottom=queue.filter(p=>!p.lip && !p.rim && p.b===lowest.b);
     const midpoint=axis=>Math.round((Math.min(...bottom.map(p=>p[axis]))+Math.max(...bottom.map(p=>p[axis])))/2);
     let a=midpoint('a'), c=midpoint('c');
     if ((lowest.a-a)**2+(lowest.c-c)**2>51) {
@@ -112,6 +132,7 @@ function makeLava(seed, noise, density) {
     const cells=pool.map(p=>({...point(p.a,p.b,p.c),delay:Math.round(p.delay*scale)}));
     const streams=[];
     for (const p of route) {
+      if (p.rim && p.parent.a===p.a && p.parent.c===p.c) continue;
       // Only the bottom pool persists. The trail drains from the breach down.
       const last=settled.has(p) ? p.b+1 : p.b;
       for (let b=p.start;b>=last;b--) {

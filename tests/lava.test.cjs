@@ -234,3 +234,22 @@ test('a thick stream advances slowly, drains gradually and leaves only the botto
   assert.ok(t.contact(cells[0],started+9800))
   assert.ok(streams.every(p=>p.until>p.delay && p.until<10000))
 })
+
+test('a shallow pocket fills to its rim and spills into the lower tunnel', () => {
+  const makeLava=require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>{
+    const dx=x-source.x
+    const depth=dx<.4 ? .33 : dx<.8 ? .06 : 3.2
+    return Math.max(source.y-depth-y,Math.abs(z-source.z)-.8)
+  })
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells,streams,started}=edit.flow
+  assert.ok(cells.length>12)
+  assert.ok(cells.every(p=>p.y<source.y-2.5))
+  assert.ok(streams.some(p=>p.x>source.x+.4 && p.y>=source.y-.1))
+  assert.ok(streams.every(p=>p.y<=source.y+.12))
+  assert.ok(t.contact(source,started+3000))
+  assert.ok(!t.contact(source,started+9000))
+})
