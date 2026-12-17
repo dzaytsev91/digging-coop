@@ -25,6 +25,10 @@ function makeLava(seed, noise, density) {
     x:2.1+i*.2,y:-30.34,z:-4.55+.1*Math.sin(i*.65),
   })));
 
+  if (seed === 752386174) channels.push(Array.from({length:5},(_,i)=>({
+    x:-2.6+i*.2,y:-30.56,z:-5.45,
+  })));
+
   // A finite volume pours down open shafts. Process the lowest reachable
   // frontier first so a basin fills to its lip before overflowing.
   function spill(source) {
