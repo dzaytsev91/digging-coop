@@ -29,6 +29,12 @@ function makeLava(seed, noise, density) {
     x:-2.6+i*.2,y:-30.56,z:-5.45,
   })));
 
+  if (seed === 752386174) channels.push([
+    {x:-3.92,y:-31.2,z:-10.08},
+    {x:-4.02,y:-32.18,z:-9.63},
+    {x:-4.07,y:-32.2,z:-9.44},
+  ]);
+
   // Spread a front across each connected level before allocating permanent rock.
   // A falling stream can feed a lower pool but must not freeze in mid-air.
   function spill(source) {
