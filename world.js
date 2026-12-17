@@ -581,7 +581,8 @@ function makeWorld(container, seed) {
     });
     const mesh=new T.InstancedMesh(geometry,material,parts.length);
     const matrix=new T.Matrix4();
-    parts.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,p.z)));
+    const scale=flow.scale ?? 1;
+    parts.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeScale(scale,scale,scale).setPosition(p.x,p.y,p.z)));
     mesh.frustumCulled=false;
     mesh.userData.lava = terrain.lava;
     scene.add(mesh);

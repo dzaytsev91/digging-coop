@@ -272,3 +272,22 @@ test('supported lava leaves shovel-proof basalt along its path, but falls leave 
   game.detonate(restored,floor)
   assert.ok(restored.terrain.basaltAt(floor.x,floor.y,floor.z)<0)
 })
+
+test('new lava keeps its increased width through cooling while old saves retain their shape', () => {
+  const makeLava=require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>Math.max(source.y-.1-y,Math.hypot(x-source.x,z-source.z)-.2))
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {flow}=edit
+  const side={...source,x:source.x+.35}
+  const hit=t.ray({...side,y:side.y+.8},{x:0,y:-1,z:0},1,flow.started+2000)
+  assert.ok(Number.isFinite(hit))
+  const crust={...source,crust:flow.id}
+  t.apply(crust)
+  assert.ok(t.field(crust,side.x,side.y,side.z)>0)
+  const legacy=makeLava(5,game.noise,()=>1)
+  legacy.apply({flow:{id:flow.id,cells:flow.cells}})
+  legacy.apply(crust)
+  assert.ok(legacy.field(crust,side.x,side.y,side.z)<0)
+})

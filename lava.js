@@ -198,7 +198,9 @@ function makeLava(seed, noise, density) {
         }
         const {cells,streams}=spill(source);
         if (!cells.length) continue;
-        edit.flow={id,...source,started:Date.now(),cells,streams};
+        // Accounting for overlap and buried edges, this adds about 30% exposed
+        // volume on the test slope. Store it per eruption for old saves.
+        edit.flow={id,...source,started:Date.now(),cells,streams,scale:1.175};
         apply(edit);
         return;
       }
@@ -212,7 +214,8 @@ function makeLava(seed, noise, density) {
       active.set(edit.flow.id,edit.flow);
     }
     if (edit.crust === undefined) return;
-    const points=edit.trail ?? active.get(edit.crust)?.cells;
+    const flow=active.get(edit.crust);
+    const points=edit.trail ?? flow?.cells;
     if (!points) return;
     if (!edit.trail) active.delete(edit.crust);
     const grid=new Map();
@@ -224,19 +227,20 @@ function makeLava(seed, noise, density) {
         grid.get(key).push(p);
       }
     }
-    crust.set(edit,grid);
+    crust.set(edit,{grid,radius:.32*(flow?.scale ?? 1)});
   }
 
   function field(edit,x,y,z) {
     const key=Math.round((x-edit.x)*4)*32+Math.round((z-edit.z)*4);
-    const group=crust.get(edit)?.get(key);
+    const rock=crust.get(edit);
+    const group=rock?.grid.get(key);
     if (!group) return -Infinity;
     let dist=Infinity;
     for (const p of group) {
       const dx=x-p.x, dy=(y-p.y)*1.6, dz=z-p.z;
       dist=Math.min(dist,dx*dx+dy*dy+dz*dz);
     }
-    return (.32-Math.sqrt(dist))*.625;
+    return (rock.radius-Math.sqrt(dist))*.625;
   }
 
   // Keep the visible stream, the shovel ray and contact damage in sync.
@@ -258,7 +262,7 @@ function makeLava(seed, noise, density) {
     const length = dir.x**2 + (dir.y*1.6)**2 + dir.z**2;
     for (const flow of active.values()) {
       for (const p of liquid(flow,now-flow.started)) {
-        const radius=liquidRadius(p,now-flow.started);
+        const radius=liquidRadius(p,now-flow.started)*(flow.scale ?? 1);
         if (radius<=0) continue;
         const x=p.x-origin.x, y=(p.y-origin.y)*1.6, z=p.z-origin.z;
         const dot=x*dir.x+y*dir.y*1.6+z*dir.z;
@@ -275,7 +279,7 @@ function makeLava(seed, noise, density) {
       const age=now-f.started;
       if (age>=10000) continue;
       for (const p of liquid(f,age)) {
-        const radius=liquidRadius(p,age);
+        const radius=liquidRadius(p,age)*(f.scale ?? 1);
         const halfHeight=radius/1.6+.02;
         if (pos.y>p.y+halfHeight || pos.y+height<p.y-halfHeight) continue;
         if ((pos.x-p.x)**2+(pos.z-p.z)**2 < (radius+.04)**2) return true;
