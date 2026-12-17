@@ -35,101 +35,97 @@ function makeLava(seed, noise, density) {
     {x:-4.07,y:-32.2,z:-9.44},
   ]);
 
-  // Spread a front across each connected level before allocating permanent rock.
-  // A falling stream can feed a lower pool but must not freeze in mid-air.
+  // Follow the floor, falling before each lateral step. The two-metre
+  // footprint belongs to the final pool, not to the path from the breach.
   function spill(source) {
-    const cells=[], drops=[], seen=new Set(), levels=new Map();
     const sides=[[1,0],[-1,0],[0,1],[0,-1]];
-    const key=(a,b,c)=>b*1024+a*32+c;
     const point=(a,b,c)=>({x:source.x+a*.25,y:source.y+b*.22,z:source.z+c*.25});
-    const empty=({x,y,z})=>density(x,y,z)<0;
-    const below=(a,b,c)=>point(a,b,c).y>-111.8 &&
-      empty(point(a,b-.5,c)) && empty(point(a,b-1,c));
-    let floor=0;
-    while (below(0,floor,0)) {
-      drops.push({...point(0,floor,0),delay:-floor*32});
-      floor--;
+    const empty=(a,b,c)=>density(source.x+a*.25,source.y+b*.22,source.z+c*.25)<0;
+    const queue=[], seen=new Set();
+    // Free fall from rest, with the whole animation scaled to the eruption window.
+    const fallTime=steps=>1000*Math.sqrt(2*steps*.22/9.81);
+    function land(a,b,c,parent,lip=false) {
+      const start=b;
+      while (!lip && source.y+b*.22> -111.8 && empty(a,b-.5,c) && empty(a,b-1,c)) b--;
+      const id=(b*256+a)*256+c;
+      if (seen.has(id)) return;
+      seen.add(id);
+      const flat=parent && b===start ? parent.flat+1 : 0;
+      const arrival=parent ? parent.delay+70 : 0;
+      const delay=arrival+fallTime(start-b);
+      queue.push({a,b,c,start,parent,lip,flat,delay,arrival});
     }
-    // A deep shaft drains into a shallow pool, never back up the entire shaft.
-    const ceiling=floor < -9 ? floor+3 : 0;
-    let low=floor;
-    function enqueue(a,b,c,delay) {
-      seen.add(key(a,b,c));
-      if (!levels.has(b)) levels.set(b,[]);
-      levels.get(b).push({a,c,delay});
+    land(0,0,0,null);
+    for (let i=0;i<queue.length && i<2048;i++) {
+      const node=queue[i], {a,b,c,flat,lip}=node;
+      // A descent renews the lateral search. No upward neighbour is ever added.
+      if (flat>=8) continue;
+      for (const [da,dc] of sides) {
+        const u=a+da,w=c+dc;
+        const open=empty(u,b,w);
+        if (lip || !open || !empty(a+da*.5,b,c+dc*.5)) {
+          // A shallow sill may carry a thin sheet up to the liquid surface.
+          if (!empty(a,b+.5,c) || !empty(a+da*.5,b+.5,c+dc*.5) || !empty(u,b+.5,w)) continue;
+        }
+        land(u,b,w,node,!open);
+      }
     }
-    enqueue(0,floor,0,-floor*32);
-    // Bound the work for very deep networks. Explore all sides of a shelf
-    // together, so one branch cannot consume the spill before its neighbours.
-    while (levels.size && cells.length<1024) {
-      const b=low, row=levels.get(b);
-      levels.delete(b);
-      for (let i=0;i<row.length;i++) {
-        const {a,c,delay,lip}=row[i];
-        for (const [da,dc] of sides) {
-          const u=a+da,w=c+dc;
-          if (u*u+w*w>51 || seen.has(key(u,b,w))) continue;
-          const open=empty(point(u,b,w));
-          if (lip || !open || !empty(point(a+da*.5,b,c+dc*.5))) {
-            // The liquid surface is 15 cm above its centre. Let a thin sheet
-            // cross a low sill, but check the full path at that height.
-            if (b!==ceiling || !empty(point(a,b+.5,c)) ||
-                !empty(point(a+da*.5,b+.5,c+dc*.5)) || !empty(point(u,b+.5,w))) continue;
+    const lowest=queue.reduce((best,p)=>!p.lip && p.b<best.b ? p : best);
+    const bottom=queue.filter(p=>!p.lip && p.b===lowest.b);
+    const midpoint=axis=>Math.round((Math.min(...bottom.map(p=>p[axis]))+Math.max(...bottom.map(p=>p[axis])))/2);
+    let a=midpoint('a'), c=midpoint('c');
+    if ((lowest.a-a)**2+(lowest.c-c)**2>51) {
+      a=lowest.a;
+      c=lowest.c;
+    }
+    const pool=bottom.filter(p=>(p.a-a)**2+(p.c-c)**2<=51);
+    const settled=new Set(pool), route=new Set();
+    for (const end of pool) {
+      for (let p=end;p && !route.has(p);p=p.parent) route.add(p);
+    }
+    // Give small depressions a shallow surface. Walk sideways only over
+    // supported cells, never refill the shaft or seal an open drain.
+    if (pool.length<80 && lowest.b<0) {
+      const bed=new Set(pool.map(p=>p.a*256+p.c));
+      const surface=new Set(), level=lowest.b+1;
+      const delay=Math.max(...pool.map(p=>p.delay))+80;
+      function spread(x,z,time) {
+        const id=x*256+z;
+        if (surface.has(id) || (x-a)**2+(z-c)**2>51 || !empty(x,level,z)) return;
+        if (!bed.has(id) && empty(x,level-.5,z) && empty(x,level-1,z)) return;
+        surface.add(id);
+        pool.push({a:x,b:level,c:z,delay:time});
+      }
+      const count=pool.length;
+      for (let i=0;i<pool.length;i++) {
+        const p=pool[i];
+        if (i<count) {
+          if (empty(p.a,level-.5,p.c)) spread(p.a,p.c,delay);
+        } else {
+          for (const [da,dc] of sides) {
+            if (empty(p.a+da*.5,level,p.c+dc*.5)) spread(p.a+da,p.c+dc,p.delay+40);
           }
-          seen.add(key(u,b,w));
-          row.push({a:u,c:w,delay:delay+70,lip:!open});
         }
       }
-      for (const {a,c,delay,lip} of row) {
-        if (lip) {
-          drops.push({...point(a,b+.5,c),delay});
-          continue;
-        }
-        const falling=below(a,b,c);
-        if (falling && !seen.has(key(a,b-1,c))) enqueue(a,b-1,c,delay+32);
-        cells.push({a,b,c,delay,falling});
-        if (b<ceiling && !seen.has(key(a,b+1,c)) &&
-            empty(point(a,b+.5,c)) && empty(point(a,b+1,c))) {
-          enqueue(a,b+1,c,delay+100);
-        }
-      }
-      if (levels.size) low=Math.min(...levels.keys());
     }
-    cells.sort((p,q)=>p.b-q.b || p.delay-q.delay);
-    // Discard unsupported columns at the simulation boundary.
-    const supported=new Set(), pool=[];
-    let clock=0;
-    for (const {a,b,c,delay,falling} of cells) {
-      if (falling && !supported.has(key(a,b-1,c))) continue;
-      supported.add(key(a,b,c));
-      const p=point(a,b,c);
-      clock=Math.max(clock,delay);
-      // Show the advancing front while the low pockets underneath fill.
-      if (delay+80<clock && (b===floor || falling) && !(floor<0 && a===0 && c===0 && b>floor)) {
-        drops.push({...p,delay});
-      }
-      pool.push({...p,delay:clock});
-      clock+=3;
-    }
-    const scale=Math.min(1,1700/Math.max(1,clock));
-    const settled=new Map();
-    for (const p of pool) {
-      p.delay=Math.round(p.delay*scale);
-      settled.set([p.x,p.y,p.z].join(','),p.delay);
-    }
+    const scale=Math.min(1,1700/Math.max(1,...pool.map(p=>p.delay)));
+    const cells=pool.map(p=>({...point(p.a,p.b,p.c),delay:Math.round(p.delay*scale)}));
     const streams=[];
-    for (const p of drops) {
-      p.delay=Math.round(p.delay*scale);
-      p.until=settled.get([p.x,p.y,p.z].join(',')) ?? Math.round(5000+p.delay*.25);
-      if (p.until>p.delay) streams.push(p);
+    for (const p of route) {
+      // Only the bottom pool persists. The trail drains from the breach down.
+      const last=settled.has(p) ? p.b+1 : p.b;
+      for (let b=p.start;b>=last;b--) {
+        const delay=Math.round((p.arrival+fallTime(p.start-b))*scale);
+        streams.push({...point(p.a,b+(p.lip ? .5 : 0),p.c),delay,until:3600+delay});
+      }
     }
-    return {cells:pool,streams};
+    return {cells,streams};
   }
 
   function redirect(edit) {
     for (const flow of active.values()) {
       const elapsed=Math.max(0,Date.now()-flow.started);
-      if (elapsed>=9500 || !flow.cells.some(p=>
+      if (elapsed>=9500 || !flow.cells.concat(flow.streams ?? []).some(p=>
         Math.hypot(p.x-edit.x,p.y-edit.y,p.z-edit.z)<edit.radius+.45)) continue;
       const next=spill(flow);
       const key=p=>[p.x,p.y,p.z].join(',');
@@ -189,7 +185,7 @@ function makeLava(seed, noise, density) {
     active.delete(edit.crust);
     const grid=new Map();
     for (const p of flow.cells) {
-      const a=Math.round((p.x-flow.x)*4), b=Math.round((p.z-flow.z)*4);
+      const a=Math.round((p.x-edit.x)*4), b=Math.round((p.z-edit.z)*4);
       for (let u=a-2;u<=a+2;u++) for (let v=b-2;v<=b+2;v++) {
         const key=u*32+v;
         if (!grid.has(key)) grid.set(key,[]);
@@ -221,7 +217,6 @@ function makeLava(seed, noise, density) {
     let hit = Infinity;
     const length = dir.x**2 + (dir.y*1.6)**2 + dir.z**2;
     for (const flow of active.values()) {
-      if (Math.hypot(flow.x-origin.x,flow.z-origin.z)>range+2.1) continue;
       for (const p of liquid(flow,now-flow.started)) {
         const fill = Math.min(1,(now-flow.started-p.delay)/(p.until ? 60 : 160)+(p.delay===0 ? .6 : 0));
         if (fill<=0) continue;
@@ -238,7 +233,7 @@ function makeLava(seed, noise, density) {
   function contact(pos,now,height=0) {
     for (const f of active.values()) {
       const age=now-f.started;
-      if (age>=10000 || Math.abs(pos.x-f.x)>2.3 || Math.abs(pos.z-f.z)>2.3) continue;
+      if (age>=10000) continue;
       for (const p of liquid(f,age)) {
         if (pos.y>p.y+.22 || pos.y+height<p.y-.22) continue;
         if ((pos.x-p.x)**2+(pos.z-p.z)**2 < (p.until ? .22 : .36)**2) return true;

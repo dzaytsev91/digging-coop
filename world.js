@@ -751,7 +751,15 @@ function makeWorld(container, seed) {
         const heat = 1-T.MathUtils.smoothstep(mesh.material.uniforms.age.value,0,10);
         if (!heat) continue;
         if (mesh.userData.fadeStart) continue;
-        const pool = flow.cells[0] ?? flow;
+        // Follow the moving front until the pool actually reaches the floor.
+        let pool = flow.cells[0] ?? flow;
+        const elapsed = mesh.material.uniforms.age.value*1000;
+        if (pool.delay>elapsed) {
+          pool = flow;
+          for (const p of flow.streams ?? []) {
+            if (p.delay<=elapsed && p.delay>=(pool.delay ?? 0)) pool=p;
+          }
+        }
         const position = new T.Vector3(pool.x,pool.y+.42,pool.z);
         nearest.push({position,distance:position.distanceToSquared(camera.position),
           heat});

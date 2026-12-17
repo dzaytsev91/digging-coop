@@ -541,7 +541,11 @@ const Soil = (() => {
         if (now-f.started < 10000) continue;
         const ys = f.cells.map(p=>p.y);
         const bottom = Math.min(...ys), top = Math.max(...ys);
-        const edit = {x:f.x,y:(bottom+top)/2,z:f.z,radius:2.1,crust:f.id,
+        const centre=axis=>{
+          const values=f.cells.map(p=>p[axis]);
+          return (Math.min(...values)+Math.max(...values))/2;
+        };
+        const edit = {x:centre('x'),y:(bottom+top)/2,z:centre('z'),radius:2.1,crust:f.id,
           crustHeight:(top-bottom)/2+.36};
         cut(edit);
         cooled.push(edit);

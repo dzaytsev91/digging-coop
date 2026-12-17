@@ -167,7 +167,8 @@ test('lava spreads into both side pockets before freezing and never piles above 
   for (const sign of [-1,1]) {
     const pocket=cells.filter(p=>(p.x-source.x)*sign>.5)
     assert.ok(pocket.some(p=>p.y<source.y-1))
-    assert.ok(pocket.some(p=>p.y===source.y && Math.abs(p.z-source.z)>=.75))
+    assert.ok(pocket.some(p=>p.y<source.y-.75 && Math.abs(p.z-source.z)>=.75))
+    assert.ok(pocket.every(p=>p.y<source.y-.75))
     assert.ok(pocket.every(p=>p.y<=source.y-1 || pocket.some(q=>
       p.x===q.x && p.z===q.z && Math.abs(p.y-q.y-.22)<.001)))
   }
@@ -195,4 +196,23 @@ test('a shallow lip carries an immediate trickle to the lower basin without a fr
   assert.ok(cells.some(p=>p.x>source.x+.7 && p.y<source.y-.5))
   assert.ok(cells.every(p=>p.y<=source.y))
   assert.ok(streams.some(p=>p.delay===0 && p.x===source.x && p.z===source.z))
+})
+
+test('lava drains down a long staircase and leaves the upper ledge dry', () => {
+  const makeLava=require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>{
+    const dx=x-source.x
+    const depth=.1+Math.min(5,Math.max(0,Math.floor(dx+.5)))*.88
+    return Math.max(source.y-depth-y, Math.abs(z-source.z)-.65)
+  })
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells,streams,started}=edit.flow
+  assert.ok(cells.length>5)
+  assert.ok(cells.every(p=>p.x>source.x+4 && p.y<source.y-4))
+  assert.ok(streams.some(p=>p.x>source.x+2 && p.y<source.y-1))
+  assert.equal(t.contact(source,started+8500),false)
+  assert.equal(t.contact(cells[0],started+8500),true)
+  assert.ok(Number.isFinite(t.ray({...cells[0],y:cells[0].y+.5},{x:0,y:-1,z:0},1,started+8500)))
 })
