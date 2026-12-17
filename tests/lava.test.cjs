@@ -137,3 +137,18 @@ test('opening a drain before cooling redirects the pool without resetting its ti
   other.apply(JSON.parse(JSON.stringify(edit)))
   assert.deepEqual([...other.active.values()],[next])
 })
+
+test('the breach is visible immediately and ordinary pools fill in under two seconds', () => {
+  const makeLava = require('../lava.js')
+  for (const width of [.15,.65,2]) {
+    const t=makeLava(5,game.noise,(x,y,z)=>Math.max(source.y-.15-y,
+      Math.abs(x-source.x)-width,Math.abs(z-source.z)-width))
+    const source=t.channels[0][40]
+    const edit={...source,radius:.4}
+    t.open(edit)
+    const {cells,started}=edit.flow
+    assert.equal(cells[0].delay,0)
+    assert.ok(Math.max(...cells.map(p=>p.delay))<1800)
+    assert.ok(t.ray({...source,y:source.y+.8},{x:0,y:-1,z:0},1,started)<.8)
+  }
+})

@@ -516,6 +516,8 @@ function makeWorld(container, seed) {
   stick.add(spark);
   // One draw per active spill. The same cell centres and delays drive collision.
   const pools = new Map();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let tremorX = 0, tremorY = 0;
   const lavaShape = new T.SphereGeometry(1,12,8);
   function makePool(flow) {
     const geometry = lavaShape.clone();
@@ -534,7 +536,8 @@ function makeWorld(container, seed) {
         varying vec3 surface;
         void main() {
           float jet = step(.001,drain);
-          float fill = smoothstep(0.,mix(.38,.09,jet),age-arrival);
+          float front = (age-arrival)/mix(.16,.06,jet);
+          float fill = smoothstep(0.,1.,front+(arrival==0. ? .6 : 0.));
           fill *= 1.-jet*smoothstep(drain,drain+.22,age);
           float still = smoothstep(5.,9.5,age);
           // Keep the cooling skin just outside the triangulated rock during the fade.
@@ -586,10 +589,17 @@ function makeWorld(container, seed) {
   }
 
   function showLava(active,now) {
+    tremorX = tremorY = 0;
     for (const flow of active.values()) {
       if (!pools.has(flow)) pools.set(flow,makePool(flow));
       const age = Math.max(0,(now-flow.started)/1000);
       pools.get(flow).material.uniforms.age.value = Math.min(10,age);
+      if (age < .68 && !reducedMotion.matches) {
+        const distance = Math.hypot(camera.position.x-flow.x,camera.position.y-flow.y,camera.position.z-flow.z);
+        const strength = (1-T.MathUtils.smoothstep(distance,2,9)) * (1-age/.68)**2;
+        tremorX += strength*(.007*Math.sin(79*age+.7)+.003*Math.sin(143*age));
+        tremorY += strength*(.013*Math.cos(88*age)+.005*Math.sin(157*age));
+      }
     }
     for (const [flow,mesh] of pools) {
       if (active.get(flow.id) === flow) continue;
@@ -1019,7 +1029,16 @@ function makeWorld(container, seed) {
       impactRing.scale.setScalar(1 - 0.24 * frame.kick);
     }
     animateDust(frame.dt);
+    // Shift only the rendered frame. Aim, movement and network poses stay unchanged.
+    const projection = camera.projectionMatrix.elements;
+    const x = projection[8], y = projection[9];
+    if (frame.tool) {
+      projection[8] += tremorX/camera.aspect;
+      projection[9] += tremorY;
+    }
     renderer.render(scene, camera);
+    projection[8] = x;
+    projection[9] = y;
   }
 
   return { camera, render, showLava, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };

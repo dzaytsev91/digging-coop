@@ -66,7 +66,8 @@ function makeLava(seed, noise, density) {
         if (empty(point(a+da*.5,b+db*.5,c+dc*.5)) && empty(point(u,v,w))) enqueue(u,v,w);
       }
     }
-    const scale=Math.max(2700,Math.min(5700,clock))/clock;
+    // Let small breaches fill immediately and keep the front moving in large caves.
+    const scale=Math.min(.48,1700/clock);
     const settled=new Map();
     for (const p of cells) {
       p.delay=Math.round(p.delay*scale);
@@ -171,7 +172,7 @@ function makeLava(seed, noise, density) {
     for (const flow of active.values()) {
       if (Math.hypot(flow.x-origin.x,flow.z-origin.z)>range+2.1) continue;
       for (const p of liquid(flow,now-flow.started)) {
-        const fill = Math.min(1,(now-flow.started-p.delay)/(p.until ? 90 : 380));
+        const fill = Math.min(1,(now-flow.started-p.delay)/(p.until ? 60 : 160)+(p.delay===0 ? .6 : 0));
         if (fill<=0) continue;
         const x=p.x-origin.x, y=(p.y-origin.y)*1.6, z=p.z-origin.z;
         const dot=x*dir.x+y*dir.y*1.6+z*dir.z;

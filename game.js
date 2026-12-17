@@ -194,6 +194,9 @@
   }
 
   function roomSnapshot(snapshot, account, rejectedDigs) {
+    // Capture clock skew before restoring cuts and building the terrain meshes.
+    const offset = Date.now() - (snapshot.serverNow ?? Date.now());
+    serverOffset = offset;
     if (Number.isFinite(snapshot.dayElapsedMs)) dayStartedAt = performance.now()-snapshot.dayElapsedMs;
     const firstJoin = !coopPlayer;
     coopName = account.name;
@@ -225,8 +228,6 @@
       }
       if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
     }
-    const offset = Date.now() - (snapshot.serverNow ?? Date.now());
-    serverOffset = offset;
     state.flights = (snapshot.flights ?? []).map(item => ({...item,started:item.started+offset}));
     accountFromRoom(account);
     if (account.blast) showBlast(account.blast);
@@ -241,6 +242,7 @@
 
   function roomChange(change) {
     if (change.revision <= revision) return;
+    if (change.cut?.flow) serverOffset = Math.min(serverOffset,Date.now()-change.cut.flow.started);
     if (change.cut) world.updateGround(state.terrain,state.terrain.cut(change.cut));
     if (change.flight) state.flights.push({...change.flight,started:Date.now()});
     if (change.explosion) {
