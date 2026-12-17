@@ -38,7 +38,7 @@ const Coop = (() => {
       if (stopped) return;
       const socket = new WebSocket(socketUrl);
       active = socket;
-      let handshake = setTimeout(() => socket.close(),10000);
+      let handshake = setTimeout(() => { if (active === socket) abortConnection(); },10000);
       let pingTimer;
       let syncing = [];
       let rejectedDigs = 0;
@@ -65,7 +65,9 @@ const Coop = (() => {
       }
 
       function measure() {
-        if (!online || !ready(socket)) return;
+        if (!online || active !== socket) return;
+        // A proxy restart can leave the socket closing without a close event.
+        if (!ready(socket)) return abortConnection();
         const now = performance.now();
         if (ping) {
           if (now - ping.at > 4000) abortConnection();
@@ -213,8 +215,8 @@ const Coop = (() => {
 
   function action(data) {
     const replayable = data.type === 'dig';
-    if (online && !ready(active) && replayable) {
-      const queued = queueDig(data);
+    if (online && !ready(active)) {
+      const queued = replayable && queueDig(data);
       abortConnection?.();
       if (queued) return Promise.resolve({result:{status:'queued'}});
     }

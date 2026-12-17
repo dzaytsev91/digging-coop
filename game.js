@@ -231,7 +231,6 @@
     state.flights = (snapshot.flights ?? []).map(item => ({...item,started:item.started+offset}));
     accountFromRoom(account);
     if (account.blast) showBlast(account.blast);
-    if (screen === 'shop') drawShop();
     if (rescuePending) {
       rescuePending = false;
       show('pause');
@@ -307,6 +306,8 @@
     ui.resume.disabled = !online && !canDig();
     ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
       (reason ?? 'Восстанавливаем связь с комнатой…');
+    // The reconnect snapshot has already restored both inventories.
+    if (screen === 'shop') drawShop();
     if (online && enteringRoom) {
       enteringRoom = false;
       begin();
@@ -336,7 +337,11 @@
   async function roomAction(type, extra = {}) {
     try {
       const {result, player:account} = await Coop.action({type,...extra,pose:positionForRoom()});
-      if (account) accountFromRoom(account);
+      if (account) {
+        accountFromRoom(account);
+        // The last dig can finish after the station has opened.
+        if (screen === 'shop' && ['dig','throw','lamp'].includes(type)) drawShop();
+      }
       return result;
     } catch (error) {
       notify(error.message);
@@ -483,6 +488,9 @@
   }
 
   function drawShop() {
+    const offline = !!Coop.room && !coopOnline;
+    ui['shop-status'].hidden = !offline;
+    ui['shop-status'].textContent = offline ? ui['coop-status'].textContent : '';
     const value = rules.cargoValue(state);
     ui['shop-credits'].textContent = state.credits;
     ui['shop-debt'].hidden = !state.debt;
@@ -561,6 +569,10 @@
     ui['shop-dynamite'].textContent = state.dynamite;
     ui['buy-dynamite'].disabled = state.credits < rules.dynamitePrice;
     ui.transmit.hidden = state.won || !state.found.every(Boolean);
+    ui.transmit.disabled = offline;
+    if (offline) {
+      for (const button of ui.shop.querySelectorAll('button:not(#close-shop)')) button.disabled = true;
+    }
     for (const id of pendingShopButtons) ui[id].disabled = true;
   }
 

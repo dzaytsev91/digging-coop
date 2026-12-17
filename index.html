@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.61">
+  <meta name="game-release" content="7.62">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
   <link rel="stylesheet" href="style.css?v=7.60">
@@ -17,8 +17,8 @@
   <script defer src="field-samples.js?v=7.28"></script>
   <script defer src="effects.js?v=7.45"></script>
   <script defer src="world.js?v=7.61"></script>
-  <script defer src="coop.js?v=7.45"></script>
-  <script defer src="game.js?v=7.61"></script>
+  <script defer src="coop.js?v=7.62"></script>
+  <script defer src="game.js?v=7.62"></script>
 </head>
 <body>
   <main id="game">
@@ -155,7 +155,7 @@
     <section id="shop" class="overlay shop-overlay" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
       <div class="panel shop-panel">
         <div class="panel-head"><div><span class="eyebrow">ГЕОСТАНЦИЯ</span><h2 id="shop-title">Магазин</h2></div><button id="close-shop" class="quiet" aria-label="Закрыть магазин">✕</button></div>
-        <div class="shop-wallet"><b id="shop-credits"></b> ₽ <small id="shop-debt" hidden></small></div>
+        <div class="shop-wallet"><b id="shop-credits"></b> ₽ <small id="shop-debt" hidden></small><small id="shop-status" role="status" hidden></small></div>
         <div class="samples"><div><small>ОБРАЗЦЫ</small><div id="samples"></div></div><button id="sell" class="primary"></button></div>
         <div class="samples treasure-trade" id="treasure-trade" hidden>
           <div><small>НАХОДКИ</small><div id="treasure-samples"></div></div>
