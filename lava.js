@@ -108,7 +108,7 @@ function makeLava(seed, noise, density) {
         }
       }
     }
-    const scale=Math.min(1,1700/Math.max(1,...pool.map(p=>p.delay)));
+    const scale=Math.min(2.4,4800/Math.max(1,...pool.map(p=>p.delay)));
     const cells=pool.map(p=>({...point(p.a,p.b,p.c),delay:Math.round(p.delay*scale)}));
     const streams=[];
     for (const p of route) {
@@ -116,7 +116,7 @@ function makeLava(seed, noise, density) {
       const last=settled.has(p) ? p.b+1 : p.b;
       for (let b=p.start;b>=last;b--) {
         const delay=Math.round((p.arrival+fallTime(p.start-b))*scale);
-        streams.push({...point(p.a,b+(p.lip ? .5 : 0),p.c),delay,until:3600+delay});
+        streams.push({...point(p.a,b+(p.lip ? .5 : 0),p.c),delay,until:8000+Math.round(delay*.32)});
       }
     }
     return {cells,streams};
@@ -133,7 +133,7 @@ function makeLava(seed, noise, density) {
       if (!next.cells.length) continue;
       if (next.cells.length===old.size && next.cells.every(p=>old.has(key(p)))) continue;
       // Preserve filled areas and the original cooling deadline when a wall breaks.
-      const speed=Math.min(.45,(9600-elapsed)/6600);
+      const speed=Math.min(.8,(9800-elapsed)/9600);
       for (const p of next.cells) p.delay=old.get(key(p)) ?? Math.round(elapsed+p.delay*speed);
       const previousStreams=new Map((flow.streams ?? []).map(p=>[key(p),p]));
       const arrivals=new Map(next.cells.map(p=>[key(p),p.delay]));
@@ -207,6 +207,14 @@ function makeLava(seed, noise, density) {
     return (.32-Math.sqrt(dist))*.625;
   }
 
+  // Keep the visible stream, the shovel ray and contact damage in sync.
+  function liquidRadius(p,age) {
+    const smooth=x=>x*x*(3-2*x);
+    const front=Math.min(1,(age-p.delay)/(p.until ? 240 : 160)+(p.delay===0 ? .6 : 0));
+    const drain=p.until ? smooth(Math.min(1,(p.until-age)/1400)) : 1;
+    return (p.until ? .36 : .32)*smooth(front)*drain;
+  }
+
   function* liquid(flow,age) {
     for (const p of flow.cells) if (age>=p.delay) yield p;
     for (const p of flow.streams ?? []) if (age>=p.delay && age<p.until) yield p;
@@ -218,11 +226,11 @@ function makeLava(seed, noise, density) {
     const length = dir.x**2 + (dir.y*1.6)**2 + dir.z**2;
     for (const flow of active.values()) {
       for (const p of liquid(flow,now-flow.started)) {
-        const fill = Math.min(1,(now-flow.started-p.delay)/(p.until ? 60 : 160)+(p.delay===0 ? .6 : 0));
-        if (fill<=0) continue;
+        const radius=liquidRadius(p,now-flow.started);
+        if (radius<=0) continue;
         const x=p.x-origin.x, y=(p.y-origin.y)*1.6, z=p.z-origin.z;
         const dot=x*dir.x+y*dir.y*1.6+z*dir.z;
-        const disc=dot*dot-length*(x*x+y*y+z*z-((p.until ? .175 : .32)*fill*fill*(3-2*fill))**2);
+        const disc=dot*dot-length*(x*x+y*y+z*z-radius**2);
         if (disc<0 || dot+Math.sqrt(disc)<0) continue;
         hit=Math.min(hit,Math.max(0,(dot-Math.sqrt(disc))/length));
       }
@@ -235,8 +243,10 @@ function makeLava(seed, noise, density) {
       const age=now-f.started;
       if (age>=10000) continue;
       for (const p of liquid(f,age)) {
-        if (pos.y>p.y+.22 || pos.y+height<p.y-.22) continue;
-        if ((pos.x-p.x)**2+(pos.z-p.z)**2 < (p.until ? .22 : .36)**2) return true;
+        const radius=liquidRadius(p,age);
+        const halfHeight=radius/1.6+.02;
+        if (pos.y>p.y+halfHeight || pos.y+height<p.y-halfHeight) continue;
+        if ((pos.x-p.x)**2+(pos.z-p.z)**2 < (radius+.04)**2) return true;
       }
     }
     return false;

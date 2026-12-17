@@ -536,13 +536,13 @@ function makeWorld(container, seed) {
         varying vec3 surface;
         void main() {
           float jet = step(.001,drain);
-          float front = (age-arrival)/mix(.16,.06,jet);
+          float front = (age-arrival)/mix(.16,.24,jet);
           float fill = smoothstep(0.,1.,front+(arrival==0. ? .6 : 0.));
-          fill *= 1.-jet*smoothstep(drain,drain+.22,age);
-          float still = smoothstep(5.,9.5,age);
+          fill *= 1.-jet*smoothstep(drain-1.4,drain,age);
+          float still = (1.-jet)*smoothstep(5.,9.5,age);
           // Keep the cooling skin just outside the triangulated rock during the fade.
           vec3 local = position*vec3(.32,.20,.32)*fill*(1.+.08*still);
-          local.xz *= mix(1.,.51,jet);
+          local *= mix(1.,1.125,jet);
           local.y = min(local.y,.15*fill+.066*still);
           surface = (instanceMatrix*vec4(local,1.)).xyz;
           surface.y += (1.-still)*fill*.012*sin(6.*surface.x+age*3.)*sin(8.*surface.z-age*2.);
@@ -566,7 +566,7 @@ function makeWorld(container, seed) {
         void main() {
           float cool=smoothstep(4.,10.,age);
           vec2 p=surface.xz+surface.y*vec2(.51,-.47);
-          float t=.32*(age-.1*pow(max(0.,age-5.),2.));
+          float t=.18*(age-.1*pow(max(0.,age-5.),2.));
           p+=vec2(.12*grain(p*4.+t),.19*grain(p*3.-t));
           float n=grain(p*5.+vec2(t,-t))+.28*grain(p*13.-t)+.12*grain(p*37.);
           float edge=abs(n-.69);

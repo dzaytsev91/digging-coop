@@ -216,3 +216,21 @@ test('lava drains down a long staircase and leaves the upper ledge dry', () => {
   assert.equal(t.contact(cells[0],started+8500),true)
   assert.ok(Number.isFinite(t.ray({...cells[0],y:cells[0].y+.5},{x:0,y:-1,z:0},1,started+8500)))
 })
+
+test('a thick stream advances slowly, drains gradually and leaves only the bottom pool', () => {
+  const makeLava=require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>Math.max(Math.abs(z-source.z)-.8,
+    source.y-.1-.88*Math.min(5,Math.max(0,Math.floor(x-source.x+.5)))-y))
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells,streams,started}=edit.flow
+  assert.ok(streams.some(p=>p.delay===0))
+  assert.ok(cells[0].delay>3200 && cells[0].delay<5100)
+  const edge={...source,z:source.z+.30}
+  assert.ok(t.contact(edge,started+6200))
+  assert.ok(Number.isFinite(t.ray({...edge,y:edge.y+.5},{x:0,y:-1,z:0},1,started+6200)))
+  assert.equal(t.contact(source,started+8500),false)
+  assert.ok(t.contact(cells[0],started+9800))
+  assert.ok(streams.every(p=>p.until>p.delay && p.until<10000))
+})
