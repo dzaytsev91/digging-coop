@@ -539,16 +539,28 @@ const Soil = (() => {
       const cooled = [];
       for (const f of lava.active.values()) {
         if (now-f.started < 10000) continue;
-        const ys = f.cells.map(p=>p.y);
-        const bottom = Math.min(...ys), top = Math.max(...ys);
-        const centre=axis=>{
-          const values=f.cells.map(p=>p[axis]);
-          return (Math.min(...values)+Math.max(...values))/2;
-        };
-        const edit = {x:centre('x'),y:(bottom+top)/2,z:centre('z'),radius:2.1,crust:f.id,
-          crustHeight:(top-bottom)/2+.36};
-        cut(edit);
-        cooled.push(edit);
+        // Index a long trail in local pieces so a diagonal stream does not
+        // force the entire enclosing volume to be rebuilt on cooling.
+        const tiles=new Map();
+        for (const p of f.streams ?? []) {
+          if (!p.grounded) continue;
+          const id=[p.x,p.y,p.z].map(v=>Math.floor(v/3)).join(',');
+          if (!tiles.has(id)) tiles.set(id,[]);
+          tiles.get(id).push({x:p.x,y:p.y,z:p.z});
+        }
+        for (const points of [...tiles.values(),f.cells]) {
+          const range=axis=>{
+            const values=points.map(p=>p[axis]);
+            const lo=Math.min(...values), hi=Math.max(...values);
+            return {centre:(lo+hi)/2,half:(hi-lo)/2};
+          };
+          const x=range('x'), y=range('y'), z=range('z');
+          const edit={x:x.centre,y:y.centre,z:z.centre,crust:f.id,
+            radius:Math.max(x.half,z.half)+.35,crustHeight:y.half+.36};
+          if (points!==f.cells) edit.trail=points;
+          cut(edit);
+          cooled.push(edit);
+        }
       }
       return cooled;
     }

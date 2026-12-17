@@ -792,7 +792,7 @@
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
     if (target.lava) return 'Лава · дождись застывания';
-    if (target.kind === 4) return 'Застывшая лава · нужен динамит (G)';
+    if (target.kind === 4) return 'Базальт · нужен динамит (G)';
     if (target.kind === 3) return 'Скала · нужен динамит (G)';
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
   }
@@ -858,7 +858,7 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { lava:'Лава · дождись застывания', basalt:'Застывшая лава · нужен динамит (G)', rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+    const messages = { lava:'Лава · дождись застывания', basalt:'Базальт · нужен динамит (G)', rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
     if (!soundLocally && (result.status === 'rock' || result.status === 'basalt' || result.status === 'solid') &&
         !muted && audio?.state === 'running') fieldEffects?.rock();

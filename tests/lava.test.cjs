@@ -24,7 +24,7 @@ test('a breached channel spills into connected space, cools once and survives re
   const ground = loaded.terrain
   assert.equal(ground.lava.active.size,1)
   assert.equal(ground.coolLava(flow.started+9999).length,0)
-  assert.equal(ground.coolLava(flow.started+10000).length,1)
+  assert.equal(ground.coolLava(flow.started+10000).filter(c=>!c.trail).length,1)
   assert.equal(ground.lava.active.size,0)
   assert.ok(ground.density(p.x,p.y,p.z)>0)
   assert.equal(game.excavate(loaded,{point:p,direction:{x:0,y:-1,z:0}}).status,'basalt')
@@ -198,7 +198,7 @@ test('a shallow lip carries an immediate trickle to the lower basin without a fr
   assert.ok(streams.some(p=>p.delay===0 && p.x===source.x && p.z===source.z))
 })
 
-test('lava drains down a long staircase and leaves the upper ledge dry', () => {
+test('lava drains down a long staircase and coats the upper ledge', () => {
   const makeLava=require('../lava.js')
   const t=makeLava(5,game.noise,(x,y,z)=>{
     const dx=x-source.x
@@ -212,12 +212,12 @@ test('lava drains down a long staircase and leaves the upper ledge dry', () => {
   assert.ok(cells.length>5)
   assert.ok(cells.every(p=>p.x>source.x+4 && p.y<source.y-4))
   assert.ok(streams.some(p=>p.x>source.x+2 && p.y<source.y-1))
-  assert.equal(t.contact(source,started+8500),false)
+  assert.equal(t.contact(source,started+8500),true)
   assert.equal(t.contact(cells[0],started+8500),true)
   assert.ok(Number.isFinite(t.ray({...cells[0],y:cells[0].y+.5},{x:0,y:-1,z:0},1,started+8500)))
 })
 
-test('a thick stream advances slowly, drains gradually and leaves only the bottom pool', () => {
+test('a thick stream advances slowly, drains in midair and coats the floor', () => {
   const makeLava=require('../lava.js')
   const t=makeLava(5,game.noise,(x,y,z)=>Math.max(Math.abs(z-source.z)-.8,
     source.y-.1-.88*Math.min(5,Math.max(0,Math.floor(x-source.x+.5)))-y))
@@ -230,9 +230,9 @@ test('a thick stream advances slowly, drains gradually and leaves only the botto
   const edge={...source,z:source.z+.30}
   assert.ok(t.contact(edge,started+6200))
   assert.ok(Number.isFinite(t.ray({...edge,y:edge.y+.5},{x:0,y:-1,z:0},1,started+6200)))
-  assert.equal(t.contact(source,started+8500),false)
+  assert.equal(t.contact(source,started+8500),true)
   assert.ok(t.contact(cells[0],started+9800))
-  assert.ok(streams.every(p=>p.until>p.delay && p.until<10000))
+  assert.ok(streams.every(p=>p.grounded || (p.until>p.delay && p.until<10000)))
 })
 
 test('a shallow pocket fills to its rim and spills into the lower tunnel', () => {
@@ -251,5 +251,24 @@ test('a shallow pocket fills to its rim and spills into the lower tunnel', () =>
   assert.ok(streams.some(p=>p.x>source.x+.4 && p.y>=source.y-.1))
   assert.ok(streams.every(p=>p.y<=source.y+.12))
   assert.ok(t.contact(source,started+3000))
-  assert.ok(!t.contact(source,started+9000))
+  assert.ok(streams.some(p=>p.grounded && p.y<source.y-.1))
+})
+
+test('supported lava leaves shovel-proof basalt along its path, but falls leave no floating rock', () => {
+  const state=game.createGame(5), t=state.terrain
+  const floor={x:-3,y:-5,z:0}, air={x:0,y:-4,z:0}, pool={x:3,y:-7,z:0}
+  for (const p of [floor,air,pool]) t.cut({...p,radius:1,blast:true})
+  const flow={id:99,started:100,...floor,cells:[{...pool,delay:1500}],streams:[
+    {...floor,delay:0,grounded:true},{...air,delay:300,until:8100}]}
+  t.cut({...floor,radius:.4,flow})
+  t.coolLava(10100)
+  const restored=game.restore(JSON.parse(JSON.stringify(game.serialize(state))))
+  for (const terrain of [t,restored.terrain]) {
+    assert.ok(terrain.basaltAt(floor.x,floor.y,floor.z)>0)
+    assert.ok(terrain.basaltAt(pool.x,pool.y,pool.z)>0)
+    assert.ok(terrain.density(air.x,air.y,air.z)<0)
+  }
+  assert.equal(game.excavate(restored,{point:floor,direction:{x:0,y:-1,z:0}}).status,'basalt')
+  game.detonate(restored,floor)
+  assert.ok(restored.terrain.basaltAt(floor.x,floor.y,floor.z)<0)
 })

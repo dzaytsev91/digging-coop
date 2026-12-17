@@ -133,11 +133,20 @@ function makeLava(seed, noise, density) {
     const streams=[];
     for (const p of route) {
       if (p.rim && p.parent.a===p.a && p.parent.c===p.c) continue;
-      // Only the bottom pool persists. The trail drains from the breach down.
+      // A stream touching the floor cools in place. Free-falling sections drain.
       const last=settled.has(p) ? p.b+1 : p.b;
       for (let b=p.start;b>=last;b--) {
         const delay=Math.round((p.arrival+fallTime(p.start-b))*scale);
-        streams.push({...point(p.a,b+(p.lip ? .5 : 0),p.c),delay,until:8000+Math.round(delay*.32)});
+        const part={...point(p.a,b+(p.lip ? .5 : 0),p.c),delay};
+        for (let step=1;step<=5;step++) {
+          const depth=step*.05;
+          if (density(part.x,part.y-depth,part.z)<0) continue;
+          part.y-=Math.max(0,depth-.14);
+          part.grounded=true;
+          break;
+        }
+        if (!part.grounded) part.until=8000+Math.round(delay*.32);
+        streams.push(part);
       }
     }
     return {cells,streams};
@@ -152,18 +161,20 @@ function makeLava(seed, noise, density) {
       const key=p=>[p.x,p.y,p.z].join(',');
       const old=new Map(flow.cells.map(p=>[key(p),p.delay]));
       if (!next.cells.length) continue;
-      if (next.cells.length===old.size && next.cells.every(p=>old.has(key(p)))) continue;
+      const previousStreams=new Map((flow.streams ?? []).map(p=>[key(p),p]));
+      if (next.cells.length===old.size && next.cells.every(p=>old.has(key(p))) &&
+          next.streams.length===previousStreams.size &&
+          next.streams.every(p=>previousStreams.has(key(p)) && previousStreams.get(key(p)).grounded===p.grounded)) continue;
       // Preserve filled areas and the original cooling deadline when a wall breaks.
       const speed=Math.min(.8,(9800-elapsed)/9600);
       for (const p of next.cells) p.delay=old.get(key(p)) ?? Math.round(elapsed+p.delay*speed);
-      const previousStreams=new Map((flow.streams ?? []).map(p=>[key(p),p]));
       const arrivals=new Map(next.cells.map(p=>[key(p),p.delay]));
       for (const p of next.streams) {
         const previous=previousStreams.get(key(p));
         p.delay=previous?.delay ?? Math.round(elapsed+p.delay*speed);
-        p.until=arrivals.get(key(p)) ?? previous?.until ?? Math.round(elapsed+p.until*speed);
+        if (!p.grounded) p.until=arrivals.get(key(p)) ?? previous?.until ?? Math.round(elapsed+p.until*speed);
       }
-      next.streams=next.streams.filter(p=>p.until>p.delay);
+      next.streams=next.streams.filter(p=>p.grounded || p.until>p.delay);
       const updated={...flow,...next};
       (edit.redirects ??= []).push(updated);
       active.set(flow.id,updated);
@@ -201,11 +212,11 @@ function makeLava(seed, noise, density) {
       active.set(edit.flow.id,edit.flow);
     }
     if (edit.crust === undefined) return;
-    const flow=active.get(edit.crust);
-    if (!flow) return;
-    active.delete(edit.crust);
+    const points=edit.trail ?? active.get(edit.crust)?.cells;
+    if (!points) return;
+    if (!edit.trail) active.delete(edit.crust);
     const grid=new Map();
-    for (const p of flow.cells) {
+    for (const p of points) {
       const a=Math.round((p.x-edit.x)*4), b=Math.round((p.z-edit.z)*4);
       for (let u=a-2;u<=a+2;u++) for (let v=b-2;v<=b+2;v++) {
         const key=u*32+v;
@@ -213,12 +224,12 @@ function makeLava(seed, noise, density) {
         grid.get(key).push(p);
       }
     }
-    crust.set(edit.crust,grid);
+    crust.set(edit,grid);
   }
 
   function field(edit,x,y,z) {
     const key=Math.round((x-edit.x)*4)*32+Math.round((z-edit.z)*4);
-    const group=crust.get(edit.crust)?.get(key);
+    const group=crust.get(edit)?.get(key);
     if (!group) return -Infinity;
     let dist=Infinity;
     for (const p of group) {
@@ -238,7 +249,7 @@ function makeLava(seed, noise, density) {
 
   function* liquid(flow,age) {
     for (const p of flow.cells) if (age>=p.delay) yield p;
-    for (const p of flow.streams ?? []) if (age>=p.delay && age<p.until) yield p;
+    for (const p of flow.streams ?? []) if (age>=p.delay && (p.grounded || age<p.until)) yield p;
   }
 
   function ray(origin,dir,range,now) {
