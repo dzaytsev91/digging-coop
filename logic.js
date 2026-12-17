@@ -400,7 +400,7 @@ const Excavation = (() => {
     return { version: 7, ...progress, cuts: terrain.cuts, collected: [...terrain.collected] };
   }
 
-  function restore(data, sharedTerrain) {
+  function restore(data, sharedTerrain, {fromServer=false} = {}) {
     if (![1, 2, 3, 4, 5, 6, 7].includes(data?.version) || !Number.isInteger(data.seed)) return createGame();
     const state = createGame(data.seed, sharedTerrain);
     const bounded = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(0, value)) : 0;
@@ -427,7 +427,9 @@ const Excavation = (() => {
         }
       }
     }
-    if (!sharedTerrain) state.terrain.settle();
+    // Server snapshots already include the collapsed cells. Leave the support
+    // graph lazy until a local excavation actually needs it.
+    if (!sharedTerrain && !fromServer) state.terrain.settle();
     if (data.version < 3) {
       const previousFinds = new Set((data.version === 1 ? data.removed : data.collected) || []);
       formerCapsules.forEach(({x, depth, z}, index) => {

@@ -215,9 +215,9 @@
       if (!mergeRoomTerrain(snapshot)) {
         const localFuel = state.fuel;
         state = rules.restore({version:7,...account,seed:snapshot.seed, cuts:snapshot.cuts,
-          collected:snapshot.collected, placedLamps:snapshot.lamps, found:snapshot.found, won:snapshot.won});
+          collected:snapshot.collected, placedLamps:snapshot.lamps, found:snapshot.found, won:snapshot.won}, undefined, {fromServer:true});
         state.fuel = localFuel;
-        world.updateGround(state.terrain);
+        world.updateGround(state.terrain, undefined, player);
         world.setLamps(state.placedLamps);
       }
       revision = snapshot.revision;

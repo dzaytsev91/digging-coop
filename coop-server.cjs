@@ -156,11 +156,17 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
 
   function send(socket, value) {
     if (socket?.readyState !== WebSocket.OPEN) return;
-    if (socket.bufferedAmount > 512 * 1024) {
+    // A single snapshot can exceed the normal slow-reader budget while
+    // deflating or draining. Keep the same limit for additional traffic.
+    if (socket.bufferedAmount > 512 * 1024 + (socket.snapshotBytes ?? 0)) {
       socket.terminate();
       return;
     }
-    socket.send(JSON.stringify(value));
+    const data = JSON.stringify(value);
+    if (value.type !== 'joined' && value.type !== 'synced') return socket.send(data);
+    if (socket.snapshotBytes) return socket.terminate();
+    socket.snapshotBytes = Buffer.byteLength(data);
+    socket.send(data, () => { socket.snapshotBytes = 0; });
   }
 
   function broadcast(room, value) {
@@ -322,7 +328,9 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     }
   });
 
-  const hub = new WebSocketServer({noServer:true,maxPayload:8192,perMessageDeflate:false});
+  const hub = new WebSocketServer({noServer:true,maxPayload:8192,perMessageDeflate:{
+    threshold:4096,serverNoContextTakeover:true,clientNoContextTakeover:true,zlibDeflateOptions:{level:3},
+  }});
   server.on('upgrade',(request,socket,head) => {
     socket.on('error', () => socket.destroy());
     let permitted = false;

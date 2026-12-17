@@ -404,6 +404,7 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     return makeMesh(geometry);
   }
 
+  const distantChunks = new Map();
   const dirtyChunks = new Map();
   const readyChunks = new Map();
   const chunk = value => Math.floor(value / chunkSize);
@@ -424,19 +425,21 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     });
   }
 
-  function update(terrain, area) {
+  function update(terrain, area, viewer) {
     if (area) {
       for (const id of minerals.keys()) {
         if (terrain.collected.has(id)) collect({id});
       }
       include(area,dirtyChunks);
       for (const id of dirtyChunks.keys()) {
+        distantChunks.delete(id);
         readyChunks.get(id)?.mesh?.geometry.dispose();
         readyChunks.delete(id);
       }
       return;
     }
     readyChunks.forEach(({mesh}) => mesh?.geometry.dispose());
+    distantChunks.clear();
     readyChunks.clear();
     dirtyChunks.clear();
     chunks.forEach(mesh => { scene.remove(mesh); mesh.geometry.dispose(); });
@@ -447,12 +450,37 @@ function makeTerrainMeshes(scene, applySkyExposure) {
     include({ xMin: -edge, xMax: edge, yMin: -spacing, yMax: 0, zMin: -edge, zMax: edge }, changed,false);
     for (const edit of terrain.cuts) include(Soil.bounds(edit, 0.25),changed);
     changed.forEach((entry,id) => {
+      if (viewer && entry[3] && distanceToChunk(entry,viewer)>6) {
+        distantChunks.set(id,entry);
+        return;
+      }
       replaceChunk(id,build(terrain,...entry),terrain);
       if (entry[3]) revealInChunk(terrain,entry);
     });
   }
 
+  function distanceToChunk([x,y,z],viewer) {
+    return Math.hypot((x+.5)*chunkSize-viewer.x,(y+.5)*chunkSize-viewer.y,(z+.5)*chunkSize-viewer.z);
+  }
+
   function drain(terrain, viewer) {
+    // Live edits still swap atomically. Stream older, distant chunks separately
+    // so a new dig never waits for the entire mine to finish loading.
+    if (!dirtyChunks.size && distantChunks.size) {
+      const deadline=performance.now()+5;
+      do {
+        let closest=Infinity, id;
+        for (const [key,entry] of distantChunks) {
+          const distance=distanceToChunk(entry,viewer);
+          if (distance<closest) { closest=distance; id=key; }
+        }
+        const entry=distantChunks.get(id);
+        distantChunks.delete(id);
+        replaceChunk(id,build(terrain,...entry),terrain);
+        revealInChunk(terrain,entry);
+      } while (distantChunks.size && performance.now()<deadline);
+      return !distantChunks.size;
+    }
     if (!dirtyChunks.size) return false;
     const center = [viewer.x/chunkSize-0.5,viewer.y/chunkSize-0.5,viewer.z/chunkSize-0.5];
     const distance = ([x,y,z]) => (x-center[0])**2+(y-center[1])**2+(z-center[2])**2;

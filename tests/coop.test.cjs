@@ -634,3 +634,29 @@ test('night command advances just the selected room through a normal night', asy
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('large rooms negotiate compression and stay connected during the initial roster push', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'large-room-'))
+  const dataFile=join(directory,'rooms.json'), room='a'.repeat(20)
+  const shared={version:7,seed:5,cuts:[{x:0,y:-4,z:0,radius:.4,shovel:true,legacyPadding:"x".repeat(540000)}],
+    collected:[],placedLamps:[]}
+  await writeFile(dataFile,JSON.stringify([[room,{shared}]]))
+  const server=createCoopServer({dataFile})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const base='http://127.0.0.1:'+server.address().port
+  const client=connect(base.replace('http:', 'ws:')+'/ws',base)
+  try {
+    await client.open
+    assert.match(client.socket.extensions,/permessage-deflate/)
+    client.send({type:'join',room})
+    const {snapshot}=await client.next('joined')
+    assert.ok(JSON.stringify(snapshot).length>512*1024)
+    await client.next('players')
+    client.send({type:'ping',id:1})
+    assert.equal((await client.next('pong')).id,1)
+  } finally {
+    client.socket.terminate()
+    await server.shutdown()
+    await rm(directory,{force:true,recursive:true})
+  }
+})

@@ -456,9 +456,9 @@ function makeWorld(container, seed) {
     return daylight.minuteOfDay;
   }
 
-  function updateGround(nextTerrain, area) {
+  function updateGround(nextTerrain, area, viewer) {
     terrain = nextTerrain;
-    terrainMeshes.update(terrain, area);
+    terrainMeshes.update(terrain, area, viewer);
     if (!area || area.yMax > -diffuseField.spacing * diffuseField.layers) skyFieldDirty = true;
     else if (!skyFieldDirty && diffuseField.extendShafts(terrain,area)) skyTexture.needsUpdate = true;
     if (!area) shadowDirty = true;
