@@ -29,59 +29,95 @@ function makeLava(seed, noise, density) {
     x:-2.6+i*.2,y:-30.56,z:-5.45,
   })));
 
-  // A finite volume pours down open shafts. Process the lowest reachable
-  // frontier first so a basin fills to its lip before overflowing.
+  // Spread a front across each connected level before allocating permanent rock.
+  // A falling stream can feed a lower pool but must not freeze in mid-air.
   function spill(source) {
     const cells=[], drops=[], seen=new Set(), levels=new Map();
-    const sides=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]];
+    const sides=[[1,0],[-1,0],[0,1],[0,-1]];
     const key=(a,b,c)=>b*1024+a*32+c;
     const point=(a,b,c)=>({x:source.x+a*.25,y:source.y+b*.22,z:source.z+c*.25});
     const empty=({x,y,z})=>density(x,y,z)<0;
-    let low=0, clock=0;
-    function enqueue(a,b,c) {
+    const below=(a,b,c)=>point(a,b,c).y>-111.8 &&
+      empty(point(a,b-.5,c)) && empty(point(a,b-1,c));
+    let floor=0;
+    while (below(0,floor,0)) {
+      drops.push({...point(0,floor,0),delay:-floor*32});
+      floor--;
+    }
+    // A deep shaft drains into a shallow pool, never back up the entire shaft.
+    const ceiling=floor < -9 ? floor+3 : 0;
+    let low=floor;
+    function enqueue(a,b,c,delay) {
       seen.add(key(a,b,c));
       if (!levels.has(b)) levels.set(b,[]);
-      levels.get(b).push([a,b,c]);
-      low=Math.min(low,b);
+      levels.get(b).push({a,c,delay});
     }
-    enqueue(0,0,0);
-    while (levels.size && cells.length<220) {
-      const row=levels.get(low);
-      if (!row?.length) {
-        levels.delete(low);
-        low++;
-        continue;
+    enqueue(0,floor,0,-floor*32);
+    // Bound the work for very deep networks. Explore all sides of a shelf
+    // together, so one branch cannot consume the spill before its neighbours.
+    while (levels.size && cells.length<1024) {
+      const b=low, row=levels.get(b);
+      levels.delete(b);
+      for (let i=0;i<row.length;i++) {
+        const {a,c,delay,lip}=row[i];
+        for (const [da,dc] of sides) {
+          const u=a+da,w=c+dc;
+          if (u*u+w*w>51 || seen.has(key(u,b,w))) continue;
+          const open=empty(point(u,b,w));
+          if (lip || !open || !empty(point(a+da*.5,b,c+dc*.5))) {
+            // The liquid surface is 15 cm above its centre. Let a thin sheet
+            // cross a low sill, but check the full path at that height.
+            if (b!==ceiling || !empty(point(a,b+.5,c)) ||
+                !empty(point(a+da*.5,b+.5,c+dc*.5)) || !empty(point(u,b+.5,w))) continue;
+          }
+          seen.add(key(u,b,w));
+          row.push({a:u,c:w,delay:delay+70,lip:!open});
+        }
       }
-      const [a,b,c]=row.shift();
+      for (const {a,c,delay,lip} of row) {
+        if (lip) {
+          drops.push({...point(a,b+.5,c),delay});
+          continue;
+        }
+        const falling=below(a,b,c);
+        if (falling && !seen.has(key(a,b-1,c))) enqueue(a,b-1,c,delay+32);
+        cells.push({a,b,c,delay,falling});
+        if (b<ceiling && !seen.has(key(a,b+1,c)) &&
+            empty(point(a,b+.5,c)) && empty(point(a,b+1,c))) {
+          enqueue(a,b+1,c,delay+100);
+        }
+      }
+      if (levels.size) low=Math.min(...levels.keys());
+    }
+    cells.sort((p,q)=>p.b-q.b || p.delay-q.delay);
+    // Discard unsupported columns at the simulation boundary.
+    const supported=new Set(), pool=[];
+    let clock=0;
+    for (const {a,b,c,delay,falling} of cells) {
+      if (falling && !supported.has(key(a,b-1,c))) continue;
+      supported.add(key(a,b,c));
       const p=point(a,b,c);
-      if (p.y>-111.8 && !seen.has(key(a,b-1,c)) && empty(point(a,b-.5,c)) && empty(point(a,b-1,c))) {
-        // Falling liquid is temporary. Only the settled pool turns to rock.
-        drops.push({...p,delay:clock});
-        clock+=32;
-        row.push([a,b,c]);
-        enqueue(a,b-1,c);
-        continue;
+      clock=Math.max(clock,delay);
+      // Show the advancing front while the low pockets underneath fill.
+      if (delay+80<clock && (b===floor || falling) && !(floor<0 && a===0 && c===0 && b>floor)) {
+        drops.push({...p,delay});
       }
-      cells.push({...p,delay:clock});
-      clock+=17;
-      for (const [da,db,dc] of sides) {
-        const u=a+da,v=b+db,w=c+dc;
-        if (v>3 || u*u+w*w>45 || seen.has(key(u,v,w))) continue;
-        if (empty(point(a+da*.5,b+db*.5,c+dc*.5)) && empty(point(u,v,w))) enqueue(u,v,w);
-      }
+      pool.push({...p,delay:clock});
+      clock+=3;
     }
-    // Let small breaches fill immediately and keep the front moving in large caves.
-    const scale=Math.min(.48,1700/clock);
+    const scale=Math.min(1,1700/Math.max(1,clock));
     const settled=new Map();
-    for (const p of cells) {
+    for (const p of pool) {
       p.delay=Math.round(p.delay*scale);
       settled.set([p.x,p.y,p.z].join(','),p.delay);
     }
+    const streams=[];
     for (const p of drops) {
       p.delay=Math.round(p.delay*scale);
       p.until=settled.get([p.x,p.y,p.z].join(',')) ?? Math.round(5000+p.delay*.25);
+      if (p.until>p.delay) streams.push(p);
     }
-    return {cells,streams:drops};
+    return {cells:pool,streams};
   }
 
   function redirect(edit) {
@@ -92,14 +128,19 @@ function makeLava(seed, noise, density) {
       const next=spill(flow);
       const key=p=>[p.x,p.y,p.z].join(',');
       const old=new Map(flow.cells.map(p=>[key(p),p.delay]));
+      if (!next.cells.length) continue;
       if (next.cells.length===old.size && next.cells.every(p=>old.has(key(p)))) continue;
       // Preserve filled areas and the original cooling deadline when a wall breaks.
       const speed=Math.min(.45,(9600-elapsed)/6600);
       for (const p of next.cells) p.delay=old.get(key(p)) ?? Math.round(elapsed+p.delay*speed);
+      const previousStreams=new Map((flow.streams ?? []).map(p=>[key(p),p]));
+      const arrivals=new Map(next.cells.map(p=>[key(p),p.delay]));
       for (const p of next.streams) {
-        p.delay=Math.round(elapsed+p.delay*speed);
-        p.until=Math.round(elapsed+p.until*speed);
+        const previous=previousStreams.get(key(p));
+        p.delay=previous?.delay ?? Math.round(elapsed+p.delay*speed);
+        p.until=arrivals.get(key(p)) ?? previous?.until ?? Math.round(elapsed+p.until*speed);
       }
+      next.streams=next.streams.filter(p=>p.until>p.delay);
       const updated={...flow,...next};
       (edit.redirects ??= []).push(updated);
       active.set(flow.id,updated);

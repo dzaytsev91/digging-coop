@@ -152,3 +152,47 @@ test('the breach is visible immediately and ordinary pools fill in under two sec
     assert.ok(t.ray({...source,y:source.y+.8},{x:0,y:-1,z:0},1,started)<.8)
   }
 })
+
+test('lava spreads into both side pockets before freezing and never piles above the breach', () => {
+  const makeLava = require('../lava.js')
+  const t = makeLava(5,game.noise,(x,y,z)=>{
+    const dx=Math.abs(x-source.x), dz=Math.abs(z-source.z)
+    return Math.max(source.y-(dx>.5 ? 1.2 : .1)-y, dz-(dx>.5 ? 1.4 : .15))
+  })
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells}=edit.flow
+  assert.ok(cells.every(p=>p.y<=source.y))
+  for (const sign of [-1,1]) {
+    const pocket=cells.filter(p=>(p.x-source.x)*sign>.5)
+    assert.ok(pocket.some(p=>p.y<source.y-1))
+    assert.ok(pocket.some(p=>p.y===source.y && Math.abs(p.z-source.z)>=.75))
+    assert.ok(pocket.every(p=>p.y<=source.y-1 || pocket.some(q=>
+      p.x===q.x && p.z===q.z && Math.abs(p.y-q.y-.22)<.001)))
+  }
+})
+
+test('a narrow opening cannot form a vertical lava pillar above its source', () => {
+  const makeLava = require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>Math.max(source.y-.1-y,Math.hypot(x-source.x,z-source.z)-.4))
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  assert.ok(edit.flow.cells.every(p=>p.y===source.y))
+})
+
+test('a shallow lip carries an immediate trickle to the lower basin without a frozen ridge', () => {
+  const makeLava=require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>{
+    const dx=x-source.x
+    return source.y+(dx>.35 && dx<.65 ? .06 : dx>.65 ? -.8 : -.1)-y
+  })
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells,streams}=edit.flow
+  assert.ok(cells.some(p=>p.x>source.x+.7 && p.y<source.y-.5))
+  assert.ok(cells.every(p=>p.y<=source.y))
+  assert.ok(streams.some(p=>p.delay===0 && p.x===source.x && p.z===source.z))
+})
