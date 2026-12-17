@@ -217,14 +217,27 @@ const Soil = (() => {
   function stepUp(collides, {x, y, z}, nextX, nextZ) {
     const dx = nextX - x;
     const dz = nextZ - z;
-    for (const rise of [0.03, 0.06, 0.09, 0.18, 0.30]) {
+    for (const rise of [0.03, 0.06, 0.09, 0.14, 0.20, 0.26, 0.33]) {
       const nextY = y + rise;
       if (collides(nextX, nextY, nextZ)) continue;
       if (clearMovement(collides, x, y, z, dx, rise, dz) ||
           (clearMovement(collides, x, y, z, 0, rise, 0) &&
            clearMovement(collides, x, nextY, z, dx, 0, dz))) {
-        return {x: nextX, y: nextY, z: nextZ};
+        const landing = {x: nextX, y: nextY, z: nextZ};
+        landing.y = followGround(collides, landing, rise) ?? nextY;
+        return landing;
       }
+    }
+    return null;
+  }
+
+  // Project the requested stride onto shallow detours, only while walking.
+  function deflectStep(collides, {x,y,z}, dx, dz) {
+    for (const turn of [.4,-.4,.75,-.75]) {
+      const scale = 1 / (1 + turn * turn);
+      const sx = (dx - turn * dz) * scale;
+      const sz = (dz + turn * dx) * scale;
+      if (clearMovement(collides,x,y,z,sx,0,sz)) return {x:x+sx,z:z+sz};
     }
     return null;
   }
@@ -668,7 +681,7 @@ const Soil = (() => {
     return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

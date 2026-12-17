@@ -244,12 +244,10 @@ function makeWorld(container, seed) {
   }
 
   const sand = material(0xb8754f);
-  const concrete = material(0x756953);
   const dark = material(0x35443f);
   const teal = material(0x427b72);
   const cream = material(0xe4c390);
   const amber = material(0xf4af4c, { emissive: 0x533513 });
-  const windowMat = material(0x527c72);
   const groundGeometry = new T.PlaneGeometry(178, 178, 78, 78);
   const landscapeVertices = groundGeometry.attributes.position;
   for (let i = 0; i < landscapeVertices.count; i++) {
@@ -283,91 +281,238 @@ function makeWorld(container, seed) {
   box(scene, 16, 1.6, 26, -21, -0.82, 0, sand);
   box(scene, 16, 1.6, 26, 21, -0.82, 0, sand);
 
-  // The station stays outside the diggable perimeter.
-  const station = new T.Group();
-  station.position.set(16.1, 0, 4.7);
-  station.rotation.y = -Math.PI / 2;
-  scene.add(station);
-  box(station, 7.5, 0.24, 5.3, 0, 0.1, 0, concrete);
-  box(station, 6, 2.9, 3.8, 0, 1.65, -0.25, teal);
-  box(station, 6.4, 0.25, 4.2, 0, 3.12, -0.25, cream);
-  box(station, 1.25, 2.32, 0.14, 0.95, 1.39, 1.69, dark);
-  box(station, 1.6, 1.05, 0.12, -1.37, 1.91, 1.7, cream);
-  box(station, 1.36, 0.84, 0.13, -1.37, 1.91, 1.77, windowMat);
-  box(station, 0.05, 0.85, 0.14, -1.37, 1.91, 1.84, dark);
-  box(station, 0.1, 0.25, 0.08, 0.53, 1.28, 1.8, amber);
-  for (let i = 0; i < 13; i++) {
-    box(station, 0.055, 2.68, 0.075, (i - 6) * 0.44, 1.62, -2.17, dark);
+  // Timber grain runs along the local X axis of each board.
+  const grain = document.createElement('canvas');
+  grain.width = 512;
+  grain.height = 96;
+  const wood = grain.getContext('2d');
+  wood.fillStyle = '#eddac0';
+  wood.fillRect(0,0,512,96);
+  let grainSeed = 17;
+  function noise() {
+    grainSeed = (grainSeed * 16807) % 2147483647;
+    return grainSeed / 2147483647;
+  }
+  for (let i=0;i<620;i++) {
+    wood.strokeStyle = i%3 ? '#46271524' : '#fff3cb55';
+    const x = noise()*620-110, y = noise()*96;
+    wood.beginPath();
+    wood.moveTo(x,y);
+    wood.quadraticCurveTo(x+60,y+noise()*7-3,x+noise()*200,y+noise()*3);
+    wood.stroke();
+  }
+  for (let i=1;i<=5;i++) {
+    wood.beginPath();
+    wood.ellipse(142,56,i*6,i*1.6,0,0,Math.PI*2);
+    wood.strokeStyle = '#4f301944';
+    wood.stroke();
+  }
+  const grainMap = new T.CanvasTexture(grain);
+  grainMap.colorSpace = T.SRGBColorSpace;
+  const timber = new T.MeshLambertMaterial({map:grainMap});
+  const hardware = new T.MeshLambertMaterial();
+  const glow = new T.MeshBasicMaterial();
+  for (const mat of [timber,hardware]) {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.campDay = sky.material.uniforms.ambient;
+      shader.fragmentShader = 'uniform float campDay;\n' + shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * (.035 + .38 * campDay);'
+      );
+    };
+  }
+  const iron = 0x394040, rust = 0x99533a, brass = 0xe9aa55, pine = 0xeab579, oak = 0xa26442;
+  const cube = new T.BoxGeometry();
+  // Batch repeated parts per building to keep draw calls independent of board count.
+  function building(x,z) {
+    const group = new T.Group();
+    group.position.set(x,0,z);
+    group.rotation.y = -Math.PI/2;
+    scene.add(group);
+    const batches = new Map();
+    function part(w,h,d,x,y,z,color,angle=0,mat=timber) {
+      const obj = new T.Object3D();
+      obj.position.set(x,y,z);
+      obj.scale.set(w,h,d);
+      obj.rotation.z = angle;
+      if (!batches.has(mat)) batches.set(mat,[]);
+      batches.get(mat).push({obj,color});
+      return obj;
+    }
+    function finish() {
+      for (const [mat,parts] of batches) {
+        const mesh = new T.InstancedMesh(cube,mat,parts.length);
+        parts.forEach(({obj,color},i)=>{
+          obj.updateMatrix();
+          mesh.setMatrixAt(i,obj.matrix);
+          mesh.setColorAt(i,new T.Color(color));
+        });
+        group.add(mesh);
+      }
+    }
+    return {group,part,finish};
   }
 
-  const signCanvas = document.createElement('canvas');
-  signCanvas.width = 512;
-  signCanvas.height = 96;
-  const signContext = signCanvas.getContext('2d');
-  signContext.fillStyle = '#273e35';
-  signContext.fillRect(0, 0, 512, 96);
-  signContext.fillStyle = '#efd593';
-  signContext.textAlign = 'center';
-  signContext.font = 'bold 53px system-ui';
-  signContext.fillText('ГЕОСТАНЦИЯ', 256, 65);
-  const signTexture = new T.CanvasTexture(signCanvas);
-  signTexture.colorSpace = T.SRGBColorSpace;
-  box(station, 3.1, 0.56, 0.06, 0, 2.8, 1.71, material(0xffffff, { map: signTexture }));
-
-  const kiosk = new T.Group();
-  kiosk.position.set(Excavation.shop.x, 0, Excavation.shop.z);
-  kiosk.rotation.y = -Math.PI / 2;
-  scene.add(kiosk);
-  box(kiosk, 2.45, 0.18, 1.65, 0, 0.10, 0, concrete);
-  box(kiosk, 2.27, 1.02, 0.88, 0, 0.63, -0.02, teal);
-  box(kiosk, 2.54, 0.10, 1.19, 0, 1.18, 0.18, cream);
-  for (const x of [-1.03, 1.03]) {
-    box(kiosk, 0.12, 2.23, 0.12, x, 1.20, -0.37, dark);
-    box(kiosk, 0.12, 2.23, 0.12, x, 1.20, 0.51, dark);
+  function plaque(base,title,w,h,y,z) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 192;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#263934';
+    c.fillRect(0,0,1024,192);
+    c.strokeStyle = '#d8a967';
+    c.lineWidth = 5;
+    c.strokeRect(12,12,1000,168);
+    c.fillStyle = '#ffe1a0';
+    c.font = 'bold 113px Georgia, serif';
+    c.textAlign = 'center';
+    c.fillText(title,512,135,800);
+    for (const x of [63,961]) {
+      c.save();
+      c.translate(x,96);
+      c.rotate(Math.PI/4);
+      c.fillRect(-18,-18,36,36);
+      c.restore();
+    }
+    for (let i=0;i<2100;i++) {
+      c.fillStyle = i%2 ? '#f3dbad21' : '#27180942';
+      c.fillRect(noise()*1024,noise()*192,noise()*13,noise()*3);
+    }
+    const map = new T.CanvasTexture(canvas);
+    map.colorSpace = T.SRGBColorSpace;
+    base.part(w+.09,h+.08,.09,0,y,z,oak);
+    const face = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}));
+    face.position.set(0,y,z+.048);
+    base.group.add(face);
   }
-  box(kiosk, 2.68, 0.16, 1.87, 0, 2.37, 0.03, teal);
-  box(kiosk, 0.37, 0.22, 0.25, 0.63, 1.34, 0.25, dark);
-  box(kiosk, 0.27, 0.13, 0.04, 0.63, 1.39, 0.39, windowMat);
-  box(kiosk, 0.15, 0.17, 0.17, -0.73, 1.33, 0.2, amber);
 
-  const banner = document.createElement('canvas');
-  banner.width = 512;
-  banner.height = 96;
-  const bannerContext = banner.getContext('2d');
-  bannerContext.fillStyle = '#294f46';
-  bannerContext.fillRect(0, 0, 512, 96);
-  bannerContext.fillStyle = '#ffe4ad';
-  bannerContext.font = 'bold 51px system-ui';
-  bannerContext.textAlign = 'center';
-  bannerContext.fillText('СНАБЖЕНИЕ', 256, 65);
-  const bannerTexture = new T.CanvasTexture(banner);
-  bannerTexture.colorSpace = T.SRGBColorSpace;
-  const bannerMaterial = material(0xffffff, {
-    map: bannerTexture, emissive: 0xffe6b4, emissiveMap: bannerTexture, emissiveIntensity: 0.32,
-  });
-  box(kiosk, 2.32, 0.43, 0.065, 0, 2.13, 0.85, bannerMaterial);
-  const shopLamps = [-0.88, 0.88].map(x => {
-    const light = new T.PointLight(0xffd69a, 2.8, 5, 1.15);
-    light.position.set(x, 2.21, 0.71);
-    kiosk.add(light);
+  const station = building(16.1,4.7);
+  const cabin = station.part;
+  cabin(6.6,.24,4.8,0,.12,0,0x806950,0,hardware);
+  cabin(5.96,2.77,3.8,0,1.6,-.25,0x50342b);
+  for (let i=0;i<16;i++) {
+    const tint = [0xc1875a,0xd39860,0xb87b4c,0xc88955][i%4];
+    cabin(6,.166,3.86,0,.31+i*.173,-.25,tint);
+  }
+  for (let i=0;i<10;i++) cabin(6-i*.6,.092,3.84,0,3.04+i*.096,-.25,oak);
+  for (const side of [-1,1]) {
+    const a = -side*.31;
+    cabin(3.64,.15,4.92,side*1.69,3.51,-.14,iron,a,hardware);
+    for (let i=0;i<17;i++) cabin(3.65,.055,.05,side*1.69,3.603,i*.30-2.54,rust,a,hardware);
+    cabin(3.68,.22,.15,side*1.69,3.51,2.36,pine,a);
+    for (const z of [-2.13,1.7]) cabin(3,.21,.23,side*2.95,1.56,z,oak,Math.PI/2);
+    cabin(2.94,.18,.2,side*2.95,1.56,2.17,oak,Math.PI/2);
+    cabin(1.02,.13,.16,side*2.65,2.68,2.17,pine,-a*2.5);
+    cabin(.86,.12,.8,side*.18,.28,2.04,oak);
+  }
+  cabin(6.55,.19,.3,0,3,2.12,oak);
+  cabin(.42,1.55,.43,1.98,3.79,-.85,rust,0,hardware);
+  cabin(.57,.14,.56,1.98,4.54,-.85,iron,0,hardware);
+  for (const x of [-1.76,1.76]) {
+    cabin(1.62,1.36,.1,x,1.68,1.74,oak);
+    cabin(1.42,1.16,.06,x,1.68,1.82,0xffc270,0,glow);
+    for (const dx of [-.7,0,.7]) cabin(.067,1.22,.11,x+dx,1.68,1.89,iron);
+    for (const dy of [-.59,0,.59]) cabin(1.46,.064,.11,x,1.68+dy,1.89,iron);
+    cabin(1.8,.11,.38,x,1.02,1.86,pine);
+  }
+  cabin(1.42,2.45,.15,0,1.43,1.77,pine);
+  for (let i=0;i<7;i++) cabin(2.31,.167,.1,(i-3)*.172,1.39,1.87,0x47655c,Math.PI/2);
+  for (const y of [.48,2.33]) cabin(1.21,.1,.07,0,y,1.96,iron);
+  cabin(.76,.55,.08,0,1.89,1.95,iron);
+  cabin(.66,.44,.05,0,1.89,2.01,0xffcb81,0,glow);
+  cabin(.18,.07,.14,.4,1.25,2,brass,0,hardware);
+  plaque(station,'ГЕОСТАНЦИЯ',2.92,.52,3.16,2.41);
+  station.finish();
+
+  const kiosk = building(Excavation.shop.x,Excavation.shop.z);
+  const stall = kiosk.part;
+  stall(2.44,.15,1.35,0,.08,0,iron);
+  stall(2.2,1,.91,0,.62,0,oak);
+  for (let i=0;i<13;i++) {
+    stall(2.29,.168,.1,0,.21+i*.173,-.58,i%2 ? oak : 0xbc8357);
+    stall(.91,.16,.085,(i-6)*.173,.63,.49,i%2 ? 0xb4784f : 0xd19256,Math.PI/2);
+    stall(.087,.055,1.85,(i-6)*.212,2.47,.01,rust,0,hardware).rotation.x=.12;
+  }
+  stall(2.82,.12,1.88,0,2.42,.01,iron,0,hardware).rotation.x=.12;
+  stall(2.89,.16,.15,0,2.31,.94,pine);
+  for (const s of [-1,1]) {
+    for (const z of [-.56,.54]) {
+      stall(2.31,.15,.17,s*1.12,1.21,z,oak,Math.PI/2);
+      for (const y of [.23,1.08,2.18]) stall(.18,.095,.2,s*1.12,y,z,iron,0,hardware);
+    }
+    stall(1.16,.105,.07,s*.52,.64,.568,pine,s*.66);
+    stall(.59,.1,.13,s*.93,2.08,.54,pine,s*.83);
+    for (const y of [.33,.96]) stall(.048,.048,.03,s*.93,y,.614,iron,0,hardware);
+  }
+  stall(2.46,.11,1.32,0,1.16,.1,pine);
+  stall(2.37,.08,.105,0,.19,.55,oak);
+  stall(2.12,.065,.37,0,1.69,-.35,pine);
+  // Strapped supply crates and tins on the back shelf.
+  for (let i=0;i<4;i++) {
+    const x = -.76+i*.5, y = i%2 ? 1.37 : 1.87;
+    stall(.41,.29,.29,x,y,-.35,i%2 ? 0x59766a : 0xd09255);
+    for (const s of [-1,1]) stall(.036,.31,.31,x+s*.13,y,-.35,iron,0,hardware);
+    stall(.11,.065,.02,x,y,-.2,brass,0,hardware);
+    for (const s of [-1,1]) {
+      const ty = i%2 ? 1.85 : 1.345;
+      stall(.135,.235,.14,x+s*.085,ty,-.33,i%2 ? rust : 0x74928a,0,hardware);
+      stall(.14,.035,.15,x+s*.085,ty+.11,-.33,brass,0,hardware);
+    }
+  }
+  // Mechanical till, brass keys and a shallow tray of ore.
+  stall(.45,.1,.36,.61,1.27,.31,iron,0,hardware);
+  stall(.39,.23,.17,.61,1.41,.22,0x487068,0,hardware);
+  stall(.29,.094,.02,.61,1.45,.312,0xbef2bf,0,glow);
+  for (let i=0;i<5;i++) for (const z of [.365,.445]) stall(.045,.03,.044,.47+i*.07,1.332,z,brass,0,hardware);
+  stall(.61,.084,.34,-.53,1.26,.32,oak);
+  for (let i=0;i<9;i++) stall(.11,.116,.113,-.77+i%5*.119,1.34,.24+Math.floor(i/5)*.136,
+    [0x47635f,0xea9d45,0x94babb][i%3],i*.8,hardware).rotation.x=i;
+  plaque(kiosk,'СНАБЖЕНИЕ',2.34,.4,2.47,1.04);
+  const shopLamps = [-.84,.84].map(x => {
+    stall(.039,.28,.039,x,2.17,.77,iron,0,hardware);
+    stall(.23,.054,.21,x,2.08,.77,iron,0,hardware);
+    stall(.14,.183,.14,x,1.97,.77,0xffdf9a,0,glow);
+    stall(.19,.035,.19,x,1.865,.77,iron,0,hardware);
+    const light = new T.PointLight(0xffd69a,2.8,5,1.15);
+    light.position.set(x,1.94,.69);
+    kiosk.group.add(light);
     return light;
   });
+  kiosk.finish();
 
-  const mast = new T.Group();
-  mast.position.set(14.5, 0, -4.5);
-  scene.add(mast);
-  for (const x of [-0.62, 0.62]) {
-    box(mast, 0.13, 8.3, 0.15, x, 4.15, 0, dark);
-    box(mast, 0.18, 0.19, 0.7, x, 0.12, 0, concrete);
+  // Tapered timber headframe with a hoist wheel and signal beacon.
+  const tower = building(14.5,-4.5);
+  const beam = tower.part;
+  for (const s of [-1,1]) {
+    for (const t of [-1,1]) {
+      beam(8.13,.19,.19,s*.84,4,t*.84,oak,Math.PI/2+s*.085).rotation.y=-s*t*Math.PI/4;
+      beam(.44,.45,.44,s*1.32,.22,t*1.32,iron,0,hardware);
+    }
+    for (let i=0;i<5;i++) {
+      const r = 1.32-.192*i;
+      beam(r*2+.23,.15,.18,0,i*1.6,s*r,pine);
+      beam(r*2+.23,.15,.18,s*r,i*1.6,0,pine).rotation.y=Math.PI/2;
+      for (const t of [-1,1]) {
+        const width = 2*r-.192, angle = t*Math.atan2(1.6,width);
+        const length = Math.hypot(width,1.6);
+        beam(length,.105,.093,0,i*1.6+.8,s*(r-.096),oak,angle).rotation.x=-s*.12;
+        const cross = beam(length,.105,.093,s*(r-.096),i*1.6+.8,0,oak,angle);
+        cross.rotation.order='YXZ';
+        cross.rotation.y=Math.PI/2;
+        cross.rotation.x=-s*.12;
+      }
+    }
   }
-  for (let i = 1; i < 8; i++) {
-    box(mast, 1.3, 0.09, 0.1, 0, i, 0, cream);
-    box(mast, 1.54, 0.065, 0.09, 0, i + 0.49, 0, dark).rotation.z = (i % 2 ? 1 : -1) * 0.68;
-  }
-  box(mast, 0.18, 2.25, 0.18, 0, 9.1, 0, dark);
-  box(mast, 0.34, 0.25, 0.34, 0, 10.1, 0, amber);
-  box(mast, 3.4, 0.09, 0.16, 0, 8.65, 0, cream);
-  box(mast, 2.7, 0.07, 0.15, 0, 9.35, 0, cream);
+  beam(2.46,.24,1.84,0,8,0,oak);
+  const wheel = new T.Mesh(new T.TorusGeometry(.79,.09,6,24),material(rust));
+  wheel.position.set(0,8.75,.18);
+  tower.group.add(wheel);
+  for (let i=0;i<6;i++) beam(1.58,.075,.09,0,8.75,.18,brass,i*Math.PI/6,hardware);
+  beam(.29,.29,1.03,0,8.75,0,iron,0,hardware);
+  for (const s of [-1,1]) beam(1.45,.14,.12,s*.45,8.42,.51,pine,-s*.77);
+  beam(.09,2.1,.09,-1.06,9.1,0,iron,0,hardware);
+  beam(.21,.23,.21,-1.06,10.15,0,0xff5425,0,glow);
+  tower.finish();
 
   const padX = 0.5;
   const padZ = 4.7;
@@ -415,11 +560,6 @@ function makeWorld(container, seed) {
   });
   scene.updateMatrixWorld(true);
   const shopLampPositions = shopLamps.map(light => light.getWorldPosition(new T.Vector3()));
-  const shopBulb = new T.MeshBasicMaterial({ color: 0xffdf9a });
-  for (const light of shopLamps) {
-    box(kiosk, 0.28, 0.085, 0.23, light.position.x, 2.27, light.position.z, shopBulb);
-  }
-
   const terrainMeshes = makeTerrainMeshes(scene,applySkyExposure);
   let terrain;
   let shadowDirty = true;

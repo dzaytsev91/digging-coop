@@ -673,6 +673,13 @@
     if (fitPosition(x, player.y, z)) return;
     if (player.grounded) {
       const step = stepUp(collides, player, x, z);
+      if (!step && Math.abs(x)<22.9 && Math.abs(z)<22.9) {
+        const detour = Soil.deflectStep(collides,player,dx,dz);
+        if (detour) {
+          Object.assign(player,detour);
+          return;
+        }
+      }
       if (step) {
         Object.assign(player, step);
         return;
@@ -733,7 +740,7 @@
     const distance = Math.hypot(player.x-startX,player.z-startZ);
     const stepping = wasGrounded && distance>0 && !keys.has('Space') && !keys.has('Jetpack');
     if (stepping && !player.grounded && player.vy<=0) {
-      const floor = Soil.followGround(collides,player,Math.min(.12,.04+distance));
+      const floor = Soil.followGround(collides,player,Math.min(.15,.06+distance));
       if (floor !== null) {
         player.y = floor;
         player.grounded = true;
@@ -742,7 +749,7 @@
     }
     // Smooth only the view. Collision, saved pose and the server's aim use the real feet.
     if (stepping && player.grounded) eyeOffset += startY-player.y;
-    eyeOffset = THREE.MathUtils.clamp(eyeOffset*Math.exp(-dt*15),-.12,.08);
+    eyeOffset = THREE.MathUtils.clamp(eyeOffset*Math.exp(-dt*12),-.19,.12);
     const walking = distance>0 && player.grounded;
     if (walking) stride += distance * 3.38;
     gait += ((walking ? Math.sin(stride) : 0)-gait)*(1-Math.exp(-dt*20));

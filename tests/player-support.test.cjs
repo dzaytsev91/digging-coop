@@ -49,7 +49,7 @@ test('a player wedged between a lip and an overhang can step diagonally into cle
   assert.ok(position.y > 0)
   assert.equal(collides(position.x, position.y), false)
   const ledge = stepUp((x, y) => x > 0.01 && y < 0.15, player, 0.05, 0)
-  assert.deepEqual(ledge, {x: 0.05, y: 0.18, z: 0})
+  assert.ok(ledge.x === .05 && ledge.z === 0 && ledge.y >= .15 && ledge.y < .152)
   assert.equal(stepUp((x, y) => y < x * 0.6 || x > 0.024 && x < 0.042, player, 0.05, 0), null)
 })
 
@@ -64,4 +64,26 @@ test('a short step down finds the closest safe footing but leaves a ledge open',
   assert.ok(lip !== null && lip>=-.03 && lip<-.029)
   assert.equal(followGround(()=>false,player,.10),null)
   assert.deepEqual(player,{x:1,y:0,z:0})
+})
+
+test('running over uneven lips keeps the feet on the first supporting surface', () => {
+  const player = {x:0,y:0,z:0}
+  for (const height of [.095,.19,.23,.315]) {
+    const floor = (x,y) => y < (x > .02 ? height : 0)
+    const step = stepUp(floor,player,.05,0)
+    assert.ok(step && step.y >= height && step.y < height+.002)
+  }
+  assert.equal(stepUp((x,y)=>x>.02 && y<.36,player,.05,0),null)
+})
+
+test('running can deflect around a slanted edge without crossing a wall', () => {
+  const { deflectStep } = require('../terrain.js')
+  const player = {x:0,y:0,z:0}
+  for (const side of [-1,1]) {
+    const wall = (x,y,z)=>x+side*z*2>.012
+    const next = deflectStep(wall,player,.05,0)
+    assert.ok(next && next.x>.02 && next.z*side<0 && Math.hypot(next.x,next.z)<=.05)
+    assert.ok(!wall(next.x,0,next.z))
+  }
+  assert.equal(deflectStep(x=>x>.001,player,.05,0),null)
 })
