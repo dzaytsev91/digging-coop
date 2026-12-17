@@ -286,7 +286,8 @@ const Soil = (() => {
     const reach = edit.radius + padding;
     const area = {
       xMin: edit.x - reach, xMax: edit.x + reach,
-      yMin: edit.y - reach, yMax: edit.y + reach,
+      yMin: edit.y - (edit.crustHeight ?? edit.radius) - padding,
+      yMax: edit.y + (edit.crustHeight ?? edit.radius) + padding,
       zMin: edit.z - reach, zMax: edit.z + reach,
     };
     const extra = supportStep/2 + padding;
@@ -538,7 +539,10 @@ const Soil = (() => {
       const cooled = [];
       for (const f of lava.active.values()) {
         if (now-f.started < 10000) continue;
-        const edit = {x:f.x,y:f.y,z:f.z,radius:2.1,crust:f.id};
+        const ys = f.cells.map(p=>p.y);
+        const bottom = Math.min(...ys), top = Math.max(...ys);
+        const edit = {x:f.x,y:(bottom+top)/2,z:f.z,radius:2.1,crust:f.id,
+          crustHeight:(top-bottom)/2+.36};
         cut(edit);
         cooled.push(edit);
       }
@@ -573,7 +577,7 @@ const Soil = (() => {
       let rock, oldRock, basalt = -Infinity;
       for (const edit of edits) {
         const dx = x - edit.x, dy = y - edit.y, dz = z - edit.z;
-        if (Math.abs(dx) > edit.radius + 0.2 || Math.abs(dy) > edit.radius + 0.2 ||
+        if (Math.abs(dx) > edit.radius + 0.2 || Math.abs(dy) > (edit.crustHeight ?? edit.radius) + 0.2 ||
             Math.abs(dz) > edit.radius + 0.2) continue;
         if (edit.crust !== undefined) {
           basalt = Math.max(basalt,lava.field(edit,x,y,z));

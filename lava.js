@@ -20,27 +20,89 @@ function makeLava(seed, noise, density) {
     channels.push(channel);
   }
 
-  // Flood connected air, moving down faster than sideways. A small pressure
-  // head lets a breached channel overflow the lip of the shovel cut.
+  // Append so IDs of channels already opened in this mine remain stable.
+  if (seed === 752386174) channels.push(Array.from({length:13},(_,i)=>({
+    x:2.1+i*.2,y:-30.34,z:-4.55+.1*Math.sin(i*.65),
+  })));
+
+  // A finite volume pours down open shafts. Process the lowest reachable
+  // frontier first so a basin fills to its lip before overflowing.
   function spill(source) {
-    const cells = [], queue = [[0,0,0,0]], seen = new Set([0]);
-    const steps = [[0,-1,0,65],[1,0,0,145],[-1,0,0,145],[0,0,1,145],[0,0,-1,145],[0,1,0,235]];
-    for (let i=0;i<queue.length;i++) {
-      const [a,b,c,delay] = queue[i];
-      const x=source.x+a*.25, y=source.y+b*.22, z=source.z+c*.25;
-      cells.push({x,y,z,delay});
-      for (const [da,db,dc,ms] of steps) {
-        const u=a+da,v=b+db,w=c+dc, key=(u*32+v)*32+w;
-        if (v>3 || u*u+w*w+.7744*v*v>45 || seen.has(key)) continue;
-        if (density(x+da*.125,y+db*.11,z+dc*.125)>=0) continue;
-        seen.add(key);
-        if (density(x+da*.25,y+db*.22,z+dc*.25)<0) queue.push([u,v,w,delay+ms]);
+    const cells=[], drops=[], seen=new Set(), levels=new Map();
+    const sides=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]];
+    const key=(a,b,c)=>b*1024+a*32+c;
+    const point=(a,b,c)=>({x:source.x+a*.25,y:source.y+b*.22,z:source.z+c*.25});
+    const empty=({x,y,z})=>density(x,y,z)<0;
+    let low=0, clock=0;
+    function enqueue(a,b,c) {
+      seen.add(key(a,b,c));
+      if (!levels.has(b)) levels.set(b,[]);
+      levels.get(b).push([a,b,c]);
+      low=Math.min(low,b);
+    }
+    enqueue(0,0,0);
+    while (levels.size && cells.length<220) {
+      const row=levels.get(low);
+      if (!row?.length) {
+        levels.delete(low);
+        low++;
+        continue;
+      }
+      const [a,b,c]=row.shift();
+      const p=point(a,b,c);
+      if (p.y>-111.8 && !seen.has(key(a,b-1,c)) && empty(point(a,b-.5,c)) && empty(point(a,b-1,c))) {
+        // Falling liquid is temporary. Only the settled pool turns to rock.
+        drops.push({...p,delay:clock});
+        clock+=32;
+        row.push([a,b,c]);
+        enqueue(a,b-1,c);
+        continue;
+      }
+      cells.push({...p,delay:clock});
+      clock+=17;
+      for (const [da,db,dc] of sides) {
+        const u=a+da,v=b+db,w=c+dc;
+        if (v>3 || u*u+w*w>45 || seen.has(key(u,v,w))) continue;
+        if (empty(point(a+da*.5,b+db*.5,c+dc*.5)) && empty(point(u,v,w))) enqueue(u,v,w);
       }
     }
-    return cells;
+    const scale=Math.max(2700,Math.min(5700,clock))/clock;
+    const settled=new Map();
+    for (const p of cells) {
+      p.delay=Math.round(p.delay*scale);
+      settled.set([p.x,p.y,p.z].join(','),p.delay);
+    }
+    for (const p of drops) {
+      p.delay=Math.round(p.delay*scale);
+      p.until=settled.get([p.x,p.y,p.z].join(',')) ?? Math.round(5000+p.delay*.25);
+    }
+    return {cells,streams:drops};
+  }
+
+  function redirect(edit) {
+    for (const flow of active.values()) {
+      const elapsed=Math.max(0,Date.now()-flow.started);
+      if (elapsed>=9500 || !flow.cells.some(p=>
+        Math.hypot(p.x-edit.x,p.y-edit.y,p.z-edit.z)<edit.radius+.45)) continue;
+      const next=spill(flow);
+      const key=p=>[p.x,p.y,p.z].join(',');
+      const old=new Map(flow.cells.map(p=>[key(p),p.delay]));
+      if (next.cells.length===old.size && next.cells.every(p=>old.has(key(p)))) continue;
+      // Preserve filled areas and the original cooling deadline when a wall breaks.
+      const speed=Math.min(.45,(9600-elapsed)/6600);
+      for (const p of next.cells) p.delay=old.get(key(p)) ?? Math.round(elapsed+p.delay*speed);
+      for (const p of next.streams) {
+        p.delay=Math.round(elapsed+p.delay*speed);
+        p.until=Math.round(elapsed+p.until*speed);
+      }
+      const updated={...flow,...next};
+      (edit.redirects ??= []).push(updated);
+      active.set(flow.id,updated);
+    }
   }
 
   function open(edit) {
+    if (active.size) redirect(edit);
     for (let id=0;id<channels.length;id++) {
       const line = channels[id];
       if (spent.has(id) || Math.abs(edit.y-line[0].y)>edit.radius+1.6) continue;
@@ -54,9 +116,9 @@ function makeLava(seed, noise, density) {
           source.z+=(edit.z-p.z)*.42;
           if (density(source.x,source.y,source.z)>=0) continue;
         }
-        const cells=spill(source);
+        const {cells,streams}=spill(source);
         if (!cells.length) continue;
-        edit.flow={id,...source,started:Date.now(),cells};
+        edit.flow={id,...source,started:Date.now(),cells,streams};
         apply(edit);
         return;
       }
@@ -64,6 +126,7 @@ function makeLava(seed, noise, density) {
   }
 
   function apply(edit) {
+    for (const flow of edit.redirects ?? []) active.set(flow.id,flow);
     if (edit.flow) {
       spent.add(edit.flow.id);
       active.set(edit.flow.id,edit.flow);
@@ -96,18 +159,23 @@ function makeLava(seed, noise, density) {
     return (.32-Math.sqrt(dist))*.625;
   }
 
+  function* liquid(flow,age) {
+    for (const p of flow.cells) if (age>=p.delay) yield p;
+    for (const p of flow.streams ?? []) if (age>=p.delay && age<p.until) yield p;
+  }
+
   function ray(origin,dir,range,now) {
     // Scale Y to intersect the same flattened droplets that the renderer draws.
     let hit = Infinity;
     const length = dir.x**2 + (dir.y*1.6)**2 + dir.z**2;
     for (const flow of active.values()) {
-      if (Math.hypot(flow.x-origin.x,flow.y-origin.y,flow.z-origin.z)>range+2.1) continue;
-      for (const p of flow.cells) {
-        const fill = Math.min(1,(now-flow.started-p.delay)/380);
+      if (Math.hypot(flow.x-origin.x,flow.z-origin.z)>range+2.1) continue;
+      for (const p of liquid(flow,now-flow.started)) {
+        const fill = Math.min(1,(now-flow.started-p.delay)/(p.until ? 90 : 380));
         if (fill<=0) continue;
         const x=p.x-origin.x, y=(p.y-origin.y)*1.6, z=p.z-origin.z;
         const dot=x*dir.x+y*dir.y*1.6+z*dir.z;
-        const disc=dot*dot-length*(x*x+y*y+z*z-(.32*fill*fill*(3-2*fill))**2);
+        const disc=dot*dot-length*(x*x+y*y+z*z-((p.until ? .175 : .32)*fill*fill*(3-2*fill))**2);
         if (disc<0 || dot+Math.sqrt(disc)<0) continue;
         hit=Math.min(hit,Math.max(0,(dot-Math.sqrt(disc))/length));
       }
@@ -119,9 +187,9 @@ function makeLava(seed, noise, density) {
     for (const f of active.values()) {
       const age=now-f.started;
       if (age>=10000 || Math.abs(pos.x-f.x)>2.3 || Math.abs(pos.z-f.z)>2.3) continue;
-      for (const p of f.cells) {
-        if (age<p.delay || pos.y>p.y+.22 || pos.y+height<p.y-.22) continue;
-        if ((pos.x-p.x)**2+(pos.z-p.z)**2 < .36**2) return true;
+      for (const p of liquid(f,age)) {
+        if (pos.y>p.y+.22 || pos.y+height<p.y-.22) continue;
+        if ((pos.x-p.x)**2+(pos.z-p.z)**2 < (p.until ? .22 : .36)**2) return true;
       }
     }
     return false;

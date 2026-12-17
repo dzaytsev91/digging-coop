@@ -19,7 +19,7 @@ test('a breached channel spills into connected space, cools once and survives re
   }
   const p = flow.cells[0]
   assert.equal(t.lava.contact(p,flow.started+2500),true)
-  assert.equal(t.lava.contact({...p,y:p.y+1},flow.started+2500),false)
+  assert.equal(t.lava.contact({...p,y:Math.max(...flow.cells.map(q=>q.y))+.3},flow.started+8500),false)
   const loaded = game.restore(game.serialize(state))
   const ground = loaded.terrain
   assert.equal(ground.lava.active.size,1)
@@ -85,4 +85,55 @@ test('the shallow test channel opens on a new dig only and stays spent after a b
   const after = game.restore(game.serialize(saved))
   assert.equal(after.terrain.lava.active.size,0)
   assert.ok(after.terrain.density(p.x,p.y,p.z)<0)
+})
+
+test('lava drops down a shaft and pools on the floor before rising', () => {
+  const makeLava = require('../lava.js')
+  const t = makeLava(5,game.noise,(x,y,z)=>Math.max(source.y-4-y,Math.abs(x-source.x)-2,Math.abs(z-source.z)-2))
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells} = edit.flow
+  assert.ok(cells.length>60)
+  assert.ok(cells.every(p=>p.y < source.y-3))
+  assert.ok(cells.every(p=>Math.hypot(p.x-source.x,p.z-source.z)<1.8))
+  assert.ok(cells.every((p,i)=>!i || p.y>=cells[i-1].y))
+  assert.ok(t.contact(cells[0],edit.flow.started+3000))
+  assert.equal(t.contact(source,edit.flow.started+8500),false)
+})
+
+test('lava fills the low side of a step and never crosses a closed wall', () => {
+  const makeLava = require('../lava.js')
+  const t=makeLava(5,game.noise,(x,y,z)=>{
+    const dx=x-source.x
+    return Math.max(.09-Math.abs(dx-.875),source.y-(dx<-.4?1.2:.26)-y)
+  })
+  const source=t.channels[0][40]
+  const edit={...source,radius:.4}
+  t.open(edit)
+  const {cells}=edit.flow
+  assert.ok(cells.every(p=>p.x<source.x+.875))
+  const low=cells.filter(p=>p.y<source.y-.5)
+  assert.ok(low.length>10)
+  assert.ok(Math.max(...low.map(p=>p.delay))<Math.min(...cells.filter(p=>p.y>source.y).map(p=>p.delay)))
+})
+
+test('opening a drain before cooling redirects the pool without resetting its timer', () => {
+  const makeLava = require('../lava.js')
+  let drain=false
+  const t=makeLava(5,game.noise,(x,y,z)=>source.y-(drain && x>source.x+.3 ? 3 : .18)-y)
+  const source=t.channels[0][40]
+  t.open({...source,radius:.4})
+  const [first]=t.active.values()
+  drain=true
+  const edit={...source,x:source.x+.45,radius:.5}
+  t.open(edit)
+  const [next]=t.active.values()
+  assert.equal(next.started,first.started)
+  assert.ok(next.cells.some(p=>p.y<source.y-2.5))
+  assert.ok(edit.redirects.length)
+  const other=makeLava(5,game.noise,()=>1)
+  other.apply({flow:first})
+  other.apply(JSON.parse(JSON.stringify(edit)))
+  assert.deepEqual([...other.active.values()],[next])
 })

@@ -3,7 +3,6 @@
 (() => {
   const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
   const rules = Excavation;
-  const soundHeader = ui.sound.parentElement;
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -166,7 +165,7 @@
   }
 
   function sameCut(a,b) {
-    return b && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+    return b && (!a.redirects && !b.redirects || JSON.stringify(a.redirects) === JSON.stringify(b.redirects)) && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
       (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }
@@ -405,8 +404,6 @@
     swing = null;
     mouseDrag = null;
     ui.hud.hidden = next !== 'play';
-    if (next === 'pause') ui.resume.after(ui.sound);
-    else if (ui.sound.parentElement !== soundHeader) soundHeader.append(ui.sound);
     for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
       lockAcquired = false;
@@ -1016,7 +1013,8 @@
     } else {
       let left = 0;
       for (const f of t.lava.active.values()) {
-        if (Math.hypot(player.x-f.x,player.y-f.y,player.z-f.z)<5)
+        if (hot || Math.hypot(player.x-f.x,player.y-f.y,player.z-f.z)<5 ||
+            f.cells.some(p=>Math.hypot(player.x-p.x,player.y-p.y,player.z-p.z)<4))
           left = Math.max(left,Math.ceil((f.started+10000-now)/1000));
       }
       warning.hidden = !left;

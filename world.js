@@ -519,20 +519,28 @@ function makeWorld(container, seed) {
   const lavaShape = new T.SphereGeometry(1,12,8);
   function makePool(flow) {
     const geometry = lavaShape.clone();
+    const parts = flow.cells.concat(flow.streams ?? []);
+    geometry.setAttribute('drain',new T.InstancedBufferAttribute(
+      Float32Array.from(parts,p=>(p.until ?? 0)/1000),1));
     geometry.setAttribute('arrival',new T.InstancedBufferAttribute(
-      Float32Array.from(flow.cells,p=>p.delay/1000),1));
+      Float32Array.from(parts,p=>p.delay/1000),1));
     const material = new T.ShaderMaterial({
       uniforms:{age:{value:0},opacity:{value:1}},side:T.DoubleSide,
       transparent:true,forceSinglePass:true,
       vertexShader:`
         attribute float arrival;
+        attribute float drain;
         uniform float age;
         varying vec3 surface;
         void main() {
-          float fill = smoothstep(0.,.38,age-arrival);
+          float jet = step(.001,drain);
+          float fill = smoothstep(0.,mix(.38,.09,jet),age-arrival);
+          fill *= 1.-jet*smoothstep(drain,drain+.22,age);
           float still = smoothstep(5.,9.5,age);
           // Keep the cooling skin just outside the triangulated rock during the fade.
           vec3 local = position*vec3(.32,.20,.32)*fill*(1.+.08*still);
+          local.xz *= mix(1.,.51,jet);
+          local.y = min(local.y,.15*fill+.066*still);
           surface = (instanceMatrix*vec4(local,1.)).xyz;
           surface.y += (1.-still)*fill*.012*sin(6.*surface.x+age*3.)*sin(8.*surface.z-age*2.);
           gl_Position = projectionMatrix*viewMatrix*vec4(surface,1.);
@@ -568,9 +576,9 @@ function makeWorld(container, seed) {
           #include <colorspace_fragment>
         }`
     });
-    const mesh=new T.InstancedMesh(geometry,material,flow.cells.length);
+    const mesh=new T.InstancedMesh(geometry,material,parts.length);
     const matrix=new T.Matrix4();
-    flow.cells.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,p.z)));
+    parts.forEach((p,i)=>mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,p.z)));
     mesh.frustumCulled=false;
     mesh.userData.lava = terrain.lava;
     scene.add(mesh);
@@ -586,15 +594,16 @@ function makeWorld(container, seed) {
     for (const [flow,mesh] of pools) {
       if (active.get(flow.id) === flow) continue;
       const {age,opacity} = mesh.material.uniforms;
-      age.value = 10;
+      const redirected = active.has(flow.id);
+      if (!redirected) age.value = 10;
       // The physics changes in one tick, but terrain meshes are built over several
       // frames. Cover the old hole until the whole batch has been swapped in.
       if (terrain.lava === mesh.userData.lava && !mesh.userData.fadeStart) {
-        if (terrainMeshes.pending()) continue;
+        if (!redirected && terrainMeshes.pending()) continue;
         mesh.userData.fadeStart = now;
       }
       if (mesh.userData.fadeStart) {
-        opacity.value = 1 - T.MathUtils.smoothstep(now-mesh.userData.fadeStart,0,1200);
+        opacity.value = 1 - T.MathUtils.smoothstep(now-mesh.userData.fadeStart,0,redirected ? 450 : 1200);
         if (opacity.value > 0) continue;
       }
       scene.remove(mesh);
@@ -731,7 +740,9 @@ function makeWorld(container, seed) {
       for (const [flow,mesh] of pools) {
         const heat = 1-T.MathUtils.smoothstep(mesh.material.uniforms.age.value,0,10);
         if (!heat) continue;
-        const position = new T.Vector3(flow.x,flow.y+.42,flow.z);
+        if (mesh.userData.fadeStart) continue;
+        const pool = flow.cells[0] ?? flow;
+        const position = new T.Vector3(pool.x,pool.y+.42,pool.z);
         nearest.push({position,distance:position.distanceToSquared(camera.position),
           heat});
       }

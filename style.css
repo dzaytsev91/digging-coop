@@ -208,9 +208,6 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   #update-banner { gap: 3px; max-width: calc(100% - 76px); }
   #update-banner strong { line-height: 1.1; }
   #update-now { padding: 6px 8px; }
-  #update-banner:not([hidden]) + .top #sound { font-size: 0; width: 44px; padding: 6px; }
-  #update-banner:not([hidden]) + .top #sound::before { content: '🔊'; font-size: 1rem; }
-  #update-banner:not([hidden]) + .top #sound[aria-pressed="true"]::before { content: '🔇'; }
 }
 #update-banner:not([hidden]) ~ .overlay:not(.intro) { padding-top: 68px; }
 
