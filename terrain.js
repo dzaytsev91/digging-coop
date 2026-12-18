@@ -295,6 +295,11 @@ const Soil = (() => {
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
   }
 
+  // Separate from the normal ore grid and from treasure IDs. One roll per channel.
+  const lavaGemBase = layers * size * size + 1024;
+  const hasLavaDiamond = (seed,id) => noise(id,17,31,seed ^ 0x4912ace) < .10;
+  const diamond = minerals.findIndex(ore => ore.key === 'diamond');
+
   function bounds(edit, padding = 0) {
     const reach = edit.radius + padding;
     const area = {
@@ -373,6 +378,7 @@ const Soil = (() => {
     let indexedCuts = 0;
     const deposits = new Map();
     const extras = new Map();
+    const lavaGems = new Map();
     const extraBase = 2 * layers * size * size;
     const treasures = [];
     const detectorTargets = [];
@@ -529,6 +535,17 @@ const Soil = (() => {
 
     function cut(edit, onLoose) {
       cuts.push(edit);
+      // The final pool tile still has access to the flow before apply retires it.
+      // Replaying the same edits reconstructs the same gem even in an older save.
+      if (edit.crust !== undefined && !edit.trail && hasLavaDiamond(seed,edit.crust)) {
+        const cells = lava.active.get(edit.crust)?.cells;
+        if (cells?.length) {
+          const index = Math.floor(noise(edit.crust,42,8,seed ^ 0x183f) * cells.length);
+          const {x,y,z} = cells[index];
+          const id = lavaGemBase + edit.crust;
+          lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
+        }
+      }
       lava.apply(edit);
       // Include a margin so normals sampled across chunk borders see the same cavity.
       const area = bounds(edit, 0.22);
@@ -607,7 +624,7 @@ const Soil = (() => {
       let value = -Infinity;
       if (local) for (const edit of local) {
         if (edit.crust !== undefined) value = Math.max(value,lava.field(edit,x,y,z));
-        else if (edit.blast && value > -Infinity) value = Math.min(value,Math.hypot(x-edit.x,y-edit.y,z-edit.z)-edit.radius);
+        else if ((edit.blast || edit.chisel) && value > -Infinity) value = Math.min(value,Math.hypot(x-edit.x,y-edit.y,z-edit.z)-edit.radius);
       }
       return value;
     }
@@ -637,7 +654,7 @@ const Soil = (() => {
           continue;
         }
         let distance;
-        if (edit.blast) {
+        if (edit.blast || edit.chisel) {
           const cavity = Math.sqrt(dx*dx+dy*dy+dz*dz)-edit.radius;
           solid = Math.min(solid,cavity);
           basalt = Math.min(basalt,cavity);
@@ -665,7 +682,7 @@ const Soil = (() => {
     }
 
     function collect(id) {
-      if (id < layers * size * size || extras.has(id) || treasures.some(treasure => treasure.id === id)) collected.add(id);
+      if (id < layers * size * size || (id >= lavaGemBase && id < lavaGemBase + lava.channels.length) || extras.has(id) || treasures.some(treasure => treasure.id === id)) collected.add(id);
     }
 
     function migrate(id) {
@@ -692,6 +709,10 @@ const Soil = (() => {
           }
         }
       }
+      for (const gem of lavaGems.values()) {
+        if (!collected.has(gem.id) && gem.x>=area.xMin && gem.x<=area.xMax &&
+            gem.y>=area.yMin && gem.y<=area.yMax && gem.z>=area.zMin && gem.z<=area.zMax) result.push(gem);
+      }
       return result;
     }
 
@@ -704,7 +725,7 @@ const Soil = (() => {
     return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, hasLavaDiamond, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

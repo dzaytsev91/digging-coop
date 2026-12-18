@@ -164,6 +164,7 @@ function makeFieldEffects(context) {
   return {
     blast,
     rock: () => play(rockHit,.42),
+    chip: () => { play(rockHit,.29,1.42); play(stone,.18,.84); },
     dig: () => play(shovels[Math.floor(Math.random() * shovels.length)], 0.50),
     pick: hard => play(stone, hard ? 0.45 : 0.38, hard ? 1.12 : 0.9),
     purchase,

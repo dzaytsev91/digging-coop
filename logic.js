@@ -36,7 +36,7 @@ const Excavation = (() => {
 
   function createGame(seed = Math.floor(Math.random() * 2 ** 31), sharedTerrain) {
     return {
-      seed, discovered:[], dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
+      seed, discovered:[], chisel:false, dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
     };
@@ -132,20 +132,39 @@ const Excavation = (() => {
     state.position = {...spawn};
   }
 
+  const chiselPrice = 180, chiselTime = 1.6, chipRadius = .17;
+  function buyChisel(state) {
+    if (state.chisel || state.credits < chiselPrice) return false;
+    state.credits -= chiselPrice;
+    state.chisel = true;
+    return true;
+  }
+
+  function usesChisel(state,target) {
+    if (!state.chisel || !target || target.lava) return false;
+    if (target.deposit) return !!target.deposit.kimberlite;
+    if (!target.point) return false;
+    if (target.kind !== undefined) return target.kind === 3 || target.kind === 4;
+    const {x,y,z} = target.point, t = state.terrain;
+    return t.bedrock(x,y,z) < -.025 && (t.basaltAt(x,y,z) >= -.012 || t.rockAt(x,y,z) >= -.012);
+  }
+
   function excavate(state, target, {predicting = false} = {}) {
     const terrain = state.terrain;
     const { deposit, point, direction } = target;
     if (deposit && (terrain.collected.has(deposit.id) || !terrain.isExposed(deposit))) return { status: 'empty' };
     if (target.lava || ((deposit || point) && terrain.lava.contact(deposit || point,Date.now()))) return {status:'lava'};
-    if (point && !deposit && terrain.basaltAt(point.x,point.y,point.z)>=-.012) return {status:'basalt'};
+    const chipping = usesChisel(state,target);
+    if (deposit?.kimberlite && !chipping) return {status:'chisel'};
+    if (!chipping && point && !deposit && terrain.basaltAt(point.x,point.y,point.z)>=-.012) return {status:'basalt'};
     if (point && terrain.bedrock(point.x, point.y, point.z) >= -0.025 && !deposit) return { status: 'solid' };
-    if (!deposit && point && terrain.rockAt(point.x,point.y,point.z) >= -.012) return {status:'rock'};
-    if (!state.charge) return { status: 'charge' };
+    if (!chipping && !deposit && point && terrain.rockAt(point.x,point.y,point.z) >= -.012) return {status:'rock'};
+    if (!chipping && !state.charge) return { status: 'charge' };
 
     if (!deposit && (!point || !direction)) return { status: 'empty' };
     let slots = capacity(state, 'bag') - cargoCount(state);
-    if (deposit?.mineral !== undefined && !slots) return { status: 'full' };
-    state.charge--;
+    if ((chipping || deposit?.mineral !== undefined) && !slots) return { status: 'full' };
+    if (!chipping) state.charge--;
     if (deposit) {
       if (deposit.hazard !== undefined) {
         return predicting ? {status:'queued'} : blast(state, deposit);
@@ -163,7 +182,7 @@ const Excavation = (() => {
       }
     }
 
-    const radius = shovelRadius(state);
+    const radius = chipping ? chipRadius : shovelRadius(state);
     const inset = radius * 0.33;
     const edit = deposit ? {x:deposit.x, y:deposit.y, z:deposit.z, radius} : {
       x: point.x + direction.x * inset,
@@ -171,7 +190,8 @@ const Excavation = (() => {
       z: point.z + direction.z * inset,
       radius,
     };
-    edit.shovel = true;
+    if (chipping) edit.chisel = true;
+    else edit.shovel = true;
     edit.strata = true;
     const picked = [];
     let overflow = 0;
@@ -429,7 +449,7 @@ const Excavation = (() => {
           if (!edit || ![edit.x, edit.y, edit.z, edit.radius].every(Number.isFinite)) continue;
           const limit = edit.blast ? edge + blastRadius : edge;
           if (Math.abs(edit.x) > limit || Math.abs(edit.z) > limit || edit.y < -layers || edit.y > (edit.blast ? blastRadius : 1) ||
-              edit.radius < 0.3 || edit.radius > (edit.crust !== undefined ? 2.1 : edit.blast ? blastRadius : 1.45)) continue;
+              (edit.chisel ? edit.radius !== chipRadius : edit.radius < 0.3) || edit.radius > (edit.crust !== undefined ? 2.1 : edit.blast ? blastRadius : 1.45)) continue;
           state.terrain.cut(edit);
         }
       }
@@ -455,6 +475,7 @@ const Excavation = (() => {
     state.treasureCargo = treasures.map((_, index) => bounded(data.treasureCargo?.[index], state.terrain.treasures.length));
     state.debt = bounded(data.debt, Number.MAX_SAFE_INTEGER);
     state.lamps = bounded(data.lamps, 125000);
+    state.chisel = data.chisel === true;
     state.dynamite = bounded(data.dynamite, 1000000);
     if (!sharedTerrain && Array.isArray(data.flights)) {
       state.flights = data.flights.filter(b => b && ['x','y','z','vx','vy','vz','started','step'].every(k => Number.isFinite(b[k])) &&
@@ -503,7 +524,7 @@ const Excavation = (() => {
     return state;
   }
 
-  return { lavaExposure, lavaDeath, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
+  return { chiselPrice, chiselTime, buyChisel, usesChisel, lavaExposure, lavaDeath, dynamitePrice, fuseMs, buyDynamite, throwDynamite, advanceThrow, detonate, edge, layers, storageKey, legacyStorageKey, capsules, minerals, treasures, bandAtDepth, upgrades, shop, spawn, noise, createGame, rescue,
     capacity, cargoCount, cargoValue, treasureValue, detectTreasure, detectorInterval, shovelReach, traceGround, shovelRadius, shovelTime, jetpackStats, gravity, jetpackBurnRate, excavate, exchange, exchangeTreasures, recharge, rechargePrice, fullRechargePrice, buy, lampPrice, buyLamp, mountLamp, serialize, restore };
 })();
 

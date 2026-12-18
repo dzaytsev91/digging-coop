@@ -6,7 +6,7 @@
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
-  const dynamiteHint = touch ? 'нужен динамит' : 'нужен динамит (G)';
+  const dynamiteHint = 'нужны зубило или динамит';
   const stick = {id:null, x:0, y:0};
   if (touch) {
     const journal = document.querySelector('.mission');
@@ -131,6 +131,7 @@
       checkDiscoveries(account.discovered);
     }
     state.dynamite = account.dynamite ?? 0;
+    state.chisel = account.chisel === true;
     state.record = Math.max(state.record, account.record);
   }
 
@@ -172,7 +173,7 @@
   }
 
   function sameCut(a,b) {
-    return b && (!a.redirects && !b.redirects || JSON.stringify(a.redirects) === JSON.stringify(b.redirects)) && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+    return b && (!a.redirects && !b.redirects || JSON.stringify(a.redirects) === JSON.stringify(b.redirects)) && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.chisel === !!b.chisel && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
       (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }
@@ -479,7 +480,7 @@
 
   function openBag() {
     ui['inventory-summary'].textContent = rules.cargoCount(state) + ' / ' + rules.capacity(state, 'bag') +
-      ' мест · Лампы: ' + state.lamps + ' · Динамит: ' + state.dynamite;
+      ' мест · Лампы: ' + state.lamps + ' · Динамит: ' + state.dynamite + (state.chisel ? ' · Молоток и зубило' : '');
     ui['inventory-items'].replaceChildren(...[...cargoItems(), ...valuableItems()].map(({ore, amount}) => {
       const row = document.createElement('div');
       row.className = 'inventory-entry';
@@ -576,6 +577,8 @@
     ui['shop-lamps'].textContent = state.lamps;
     ui['shop-dynamite'].textContent = state.dynamite;
     ui['buy-dynamite'].disabled = state.credits < rules.dynamitePrice;
+    ui['buy-chisel'].disabled = state.chisel || state.credits < rules.chiselPrice;
+    ui['buy-chisel'].textContent = state.chisel ? 'Куплено' : 'Купить за ' + rules.chiselPrice + ' ₽';
     ui.transmit.hidden = state.won || !state.found.every(Boolean);
     ui.transmit.disabled = offline;
     if (offline) {
@@ -641,7 +644,7 @@
     ui.signal.textContent = next ? 'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.' :
       state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
     ui.prompt.textContent = stationInReach() ? (touch ? '' : 'E · магазин') :
-      state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
+      state.charge === 0 && !rules.usesChisel(state,target) ? 'Заряд исчерпан · вернись в магазин' :
         !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
           'Темно · лампы продаются в магазине') :
           depth < 0.2 && shopDistance() < 7 ? 'Снабжение · ' + Math.ceil(shopDistance()) + ' м · ' +
@@ -807,13 +810,14 @@
     if (!target) return '';
     if (target.deposit) {
       const { mineral, capsule, treasure } = target.deposit;
+      if (target.deposit.kimberlite) return state.chisel ? 'Алмаз · извлечь зубилом' : 'Алмаз · нужно зубило';
       if (target.deposit.hazard !== undefined) return 'Ржавый металл';
       if (treasure !== undefined) return rules.treasures[treasure].name;
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
     if (target.lava) return 'Лава · дождись застывания';
-    if (target.kind === 4) return 'Базальт · ' + dynamiteHint;
-    if (target.kind === 3) return 'Скала · ' + dynamiteHint;
+    if (target.kind === 4) return 'Застывшая лава · ' + (state.chisel ? 'зубило' : dynamiteHint);
+    if (target.kind === 3) return 'Скала · ' + (state.chisel ? 'зубило' : dynamiteHint);
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
   }
 
@@ -860,12 +864,14 @@
     if (!target || digPending || !canDig()) return;
     let result;
     const predicting = Coop.room && !coopOnline;
+    const chip = rules.usesChisel(state,target);
     const stone = target.kind === 2 || target.kind === 3 || target.kind === 4;
     const soundLocally = Coop.room && !target.lava && !predicting && !target.deposit && (stone || state.charge > 0);
     if (Coop.room && !predicting) {
       digPending = true;
       if (soundLocally && !muted && audio?.state === 'running') {
-        if (stone) fieldEffects?.rock();
+        if (chip) fieldEffects?.chip();
+        else if (stone) fieldEffects?.rock();
         else fieldEffects?.dig();
       }
       result = await roomAction('dig',{depositId:target.deposit?.id});
@@ -878,7 +884,7 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { lava:'Лава · дождись застывания', basalt:'Базальт · ' + dynamiteHint, rock: 'Скала · ' + dynamiteHint, solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+    const messages = { chisel:'Купи молоток и зубило в лавке', lava:'Лава · дождись застывания', basalt:'Базальт · ' + dynamiteHint, rock: 'Скала · ' + dynamiteHint, solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
     if (!soundLocally && (result.status === 'rock' || result.status === 'basalt' || result.status === 'solid') &&
         !muted && audio?.state === 'running') fieldEffects?.rock();
@@ -901,7 +907,7 @@
     world.burst(position);
     if (!muted && audio?.state === 'running') {
       if (result.status === 'dug') {
-        if (!soundLocally) fieldEffects?.dig();
+        if (!soundLocally) chip ? fieldEffects?.chip() : fieldEffects?.dig();
       }
       else fieldEffects?.pick(result.status !== 'ore' || result.index >= 2);
     }
@@ -1011,6 +1017,9 @@
   }
 
   function swingAt(now) {
+    const chip = rules.usesChisel(state,target);
+    // A quick shovel swing cannot be redirected into a slow hammer strike.
+    if (swing && swing.chip !== chip) swing = null;
     if (swing && now >= swing.ends) {
       if (digPending) return 1;
       swing = null;
@@ -1019,7 +1028,7 @@
     }
     if (!swing && (digging || digRequested) && target && canDig()) {
       digRequested = false;
-      swing = { start: now, ends: now + rules.shovelTime(state) * 1000 };
+      swing = { chip, start: now, ends: now + (chip ? rules.chiselTime : rules.shovelTime(state)) * 1000 };
     }
     if (!target) digRequested = false;
     return swing ? (now - swing.start) / (swing.ends - swing.start) : 0;
@@ -1107,7 +1116,7 @@
           Math.hypot(player.x - previous.x, player.y - previous.y, player.z - previous.z) > 0.10)) save();
       }
     }
-    world.render({ dt, progress, detectorStrength, targetLit, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
+    world.render({ dt, progress, chisel: rules.usesChisel(state,target), detectorStrength, targetLit, toolLevel: state.levels.radius, target: screen === 'play' ? target : null, tool: screen === 'play', sway, kick });
     kick = Math.max(0, kick - dt * 5.5);
     requestAnimationFrame(tick);
   }
@@ -1131,6 +1140,7 @@
   }
 
   bindShopButton('recharge','recharge',() => rules.recharge(state,true));
+  bindShopButton('buy-chisel','buy-chisel',() => rules.buyChisel(state));
   bindShopButton('buy-dynamite','buy-dynamite',() => rules.buyDynamite(state));
   ui['throw-dynamite'].addEventListener('click',throwDynamite);
   bindShopButton('buy-lamp','buy-lamp',() => rules.buyLamp(state));

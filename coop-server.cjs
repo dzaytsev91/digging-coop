@@ -215,9 +215,10 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     const shared = room.shared;
     if (action.pose && !updatePose(room,player,action.pose)) return {status:'position'};
     if (action.type === 'dig') {
-      if (digTime - player.lastDig < rules.shovelTime(state)*1000 - 120) return {status:'waiting'};
       const target = aim(shared.terrain,player.pose,rules.shovelReach,action.depositId);
       if (!target) return {status:'empty'};
+      const interval = rules.usesChisel(state,target) ? rules.chiselTime : rules.shovelTime(state);
+      if (digTime - player.lastDig < interval*1000 - 120) return {status:'waiting'};
       player.lastDig = digTime;
       state.found = shared.found;
       state.placedLamps = shared.placedLamps;
@@ -268,6 +269,7 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
       case 'sell': changed = rules.exchange(state)>0; break;
       case 'sell-treasures': changed = rules.exchangeTreasures(state)>0; break;
       case 'buy': changed = typeof action.item === 'string' && rules.buy(state,action.item,action.targetLevel); break;
+      case 'buy-chisel': changed = rules.buyChisel(state); break;
       case 'buy-dynamite': changed = rules.buyDynamite(state); break;
       case 'buy-lamp': changed = rules.buyLamp(state); break;
       case 'recharge': changed = rules.recharge(state,true); break;

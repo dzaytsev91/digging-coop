@@ -917,6 +917,56 @@ function makeWorld(container, seed) {
     });
   }
 
+  // Camera-space tools. The chisel stays planted while the hammer arcs onto its cap.
+  const kit = new T.Group(), hammer = new T.Group(), chisel = new T.Group();
+  camera.add(kit);
+  kit.add(hammer,chisel);
+  const forged = material(0x536372), edgeSteel = material(0xb4c3cd);
+  const grip = material(0x392c28), ash = material(0xb8753b), collar = material(0xe4a343);
+  function turned(parent,top,bottom,length,y,finish) {
+    const part = new T.Mesh(new T.CylinderGeometry(top,bottom,length,10),finish);
+    part.position.y = y;
+    parent.add(part);
+    return part;
+  }
+  const cap = new T.Vector3(.13,-.17,-.60);
+  const axis = new T.Vector3(-.105,.124,-.36).normalize();
+  chisel.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis);
+  turned(chisel,.034,.04,.035,.0175,edgeSteel);
+  turned(chisel,.021,.024,.30,.18,forged);
+  turned(chisel,.036,.034,.135,.116,grip);
+  turned(chisel,.057,.055,.018,.052,collar);
+  turned(chisel,.026,.037,.026,.19,collar);
+  turned(chisel,.004,.022,.068,.36,edgeSteel);
+
+  turned(hammer,.024,.03,.43,-.197,ash);
+  turned(hammer,.031,.034,.20,-.327,grip);
+  for (const y of [-.42,-.23,-.075]) turned(hammer,.034,.034,.014,y,collar);
+  const head = new T.Group();
+  hammer.add(head);
+  head.rotation.x = -Math.PI/2;
+  turned(head,.068,.063,.17,0,forged);
+  for (const side of [-1,1]) {
+    turned(head,.06,.06,.036,.095*side,edgeSteel);
+    turned(head,.062,.062,.012,.077*side,grip);
+  }
+  box(hammer,.067,.024,.06,0,.065,0,ash);
+  const hit = cap.clone().addScaledVector(axis,-.113);
+  const rest = new T.Vector3(.34,-.065,-.52);
+  const raised = new T.Vector3(.38,.095,-.42);
+  function animateChisel({progress,kick,sway}) {
+    const lift = T.MathUtils.smoothstep(progress,0,.76);
+    const strike = Math.max(T.MathUtils.smoothstep(progress,.76,1),kick*kick);
+    const narrow = Math.min(1,camera.aspect/.95);
+    kit.scale.set(narrow,.84+.16*narrow,1);
+    kit.position.y = sway*.006;
+    chisel.position.copy(cap).addScaledVector(axis,kick*.026);
+    hammer.position.copy(rest).lerp(raised,lift).lerp(hit,strike);
+    hammer.rotation.set(.16-.74*lift+.91*strike,.66-.4*strike,.48-.32*lift+.37*strike,'YXZ');
+    // Match the face normal at contact, independent of the viewing angle.
+    hammer.rotation.x = T.MathUtils.lerp(hammer.rotation.x,.32,strike);
+  }
+
   const heldTool = new T.Group();
   camera.add(heldTool);
   const shaft = new T.Mesh(new T.CylinderGeometry(0.026, 0.033, 0.74, 8), material(0x9b6443));
@@ -1173,8 +1223,10 @@ function makeWorld(container, seed) {
       const offset = Math.min(0.22, camera.aspect * 0.15);
       detector.position.set(-offset, -0.26 + frame.sway * 0.008, -0.58).multiplyScalar(detector.scale.x);
     }
-    heldTool.visible = frame.tool;
-    animateShovel(frame);
+    kit.visible = frame.tool && !!frame.chisel;
+    heldTool.visible = frame.tool && !frame.chisel;
+    if (kit.visible) animateChisel(frame);
+    else animateShovel(frame);
     blade.scale.setScalar(0.87 + frame.toolLevel * 0.13);
     bladeMat.color.setHex(toolColors[frame.toolLevel]);
     const exposed = frame.target && frame.targetLit;

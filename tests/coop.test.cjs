@@ -660,3 +660,50 @@ test('large rooms negotiate compression and stay connected during the initial ro
     await rm(directory,{force:true,recursive:true})
   }
 })
+
+test('a purchased chisel chips an early lava pool for both miners and respects its cooldown', async () => {
+  const game = require('../logic.js')
+  const directory = await mkdtemp(join(tmpdir(),'depth-chisel-'))
+  const dataFile = join(directory,'rooms.json')
+  const id = 'c'.repeat(20), token = 'd'.repeat(40)
+  const shared = game.createGame(4), t = shared.terrain, p = t.lava.channels[0][24]
+  t.cut({...p,radius:1.35})
+  t.excavate({...p,radius:.65,blast:true})
+  const [flow] = t.lava.active.values()
+  t.coolLava(flow.started+10000)
+  const pose = {...game.spawn,x:3.75,y:0,z:2.1}
+  const state = {...game.serialize(game.createGame(4)),credits:180,charge:0,position:pose}
+  const members = [[token,{id:'miner',name:'Miner',pose,state}]]
+  await writeFile(dataFile,JSON.stringify([[id,{shared:game.serialize(shared),members}]]))
+  const server = createCoopServer({dataFile})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const base='http://127.0.0.1:'+server.address().port
+  const clients=[1,2].map(()=>connect(base.replace('http:','ws:')+'/ws',base))
+  try {
+    await Promise.all(clients.map(c=>c.open))
+    const [miner,peer]=clients
+    miner.send({type:'join',room:id,token})
+    peer.send({type:'join',room:id})
+    await miner.next('joined')
+    await peer.next('joined')
+    miner.send({type:'action',id:1,action:{type:'buy-chisel',pose}})
+    const purchase=await miner.next('result')
+    assert.equal(purchase.player.chisel,true)
+    assert.equal(purchase.player.credits,0)
+    const cell=flow.cells[0]
+    const strike={type:'dig',pose:{x:cell.x,y:cell.y+1-1.54,z:cell.z,yaw:0,pitch:-1.569}}
+    miner.send({type:'action',id:2,action:strike})
+    const response=await miner.next('result')
+    assert.equal(response.result.status,'dug')
+    assert.equal(response.player.charge,0)
+    const {change}=await peer.next('change')
+    assert.equal(change.cut.chisel,true)
+    assert.equal(change.cut.radius,.17)
+    miner.send({type:'action',id:3,action:strike})
+    assert.equal((await miner.next('result')).result.status,'waiting')
+  } finally {
+    clients.forEach(c=>c.socket.terminate())
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
