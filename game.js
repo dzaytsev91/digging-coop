@@ -173,7 +173,8 @@
   }
 
   function sameCut(a,b) {
-    return b && (!a.redirects && !b.redirects || JSON.stringify(a.redirects) === JSON.stringify(b.redirects)) && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.chisel === !!b.chisel && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
+    return b && (!a.diamond && !b.diamond || JSON.stringify(a.diamond) === JSON.stringify(b.diamond)) &&
+      (!a.redirects && !b.redirects || JSON.stringify(a.redirects) === JSON.stringify(b.redirects)) && a.crust === b.crust && a.flow?.started === b.flow?.started && !!a.blast === !!b.blast && !!a.chisel === !!b.chisel && !!a.shovel === !!b.shovel && !!a.legacy === !!b.legacy && (a.collapsed?.length ?? 0) === (b.collapsed?.length ?? 0) &&
       (!a.collapsed?.length || a.collapsed.every((id,index) => id === b.collapsed[index])) &&
       ['x','y','z','radius'].every(key => Math.abs(a[key]-b[key]) < 0.0001);
   }

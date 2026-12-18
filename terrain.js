@@ -537,11 +537,16 @@ const Soil = (() => {
       cuts.push(edit);
       // The final pool tile still has access to the flow before apply retires it.
       // Replaying the same edits reconstructs the same gem even in an older save.
-      if (edit.crust !== undefined && !edit.trail && hasLavaDiamond(seed,edit.crust)) {
+      if (edit.crust !== undefined && !edit.trail) {
+        // A saved position overrides only this pool's roll, retaining its normal collection ID.
+        const pinned = edit.diamond;
+        const placed = pinned && [pinned.x,pinned.y,pinned.z].every(Number.isFinite) &&
+          Math.abs(pinned.x-edit.x)<=edit.radius && Math.abs(pinned.z-edit.z)<=edit.radius &&
+          Math.abs(pinned.y-edit.y)<=edit.crustHeight;
         const cells = lava.active.get(edit.crust)?.cells;
-        if (cells?.length) {
+        if (cells?.length && (placed || hasLavaDiamond(seed,edit.crust))) {
           const index = Math.floor(noise(edit.crust,42,8,seed ^ 0x183f) * cells.length);
-          const {x,y,z} = cells[index];
+          const {x,y,z} = placed ? pinned : cells[index];
           const id = lavaGemBase + edit.crust;
           lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
         }

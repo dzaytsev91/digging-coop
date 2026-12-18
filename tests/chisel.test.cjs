@@ -92,3 +92,18 @@ test('blasting the kimberlite destroys the diamond without paying for it',()=>{
   assert.equal(gems(t).length,0)
   assert.equal(game.cargoValue(s),0)
 })
+
+test('a saved diamond position lets a single cooled pool contain a collectible test gem',()=>{
+  const {s,t,flow}=pool(5)
+  const {x,y,z}=flow.cells[0]
+  t.coolLava(flow.started+10000)
+  const saved=game.serialize(s)
+  assert.equal(gems(t).length,0)
+  saved.cuts.at(-1).diamond={x,y,z}
+  const restored=game.restore(saved)
+  const [gem]=gems(restored.terrain)
+  assert.ok(gem)
+  assert.deepEqual([gem.x,gem.y,gem.z],[x,y,z])
+  restored.terrain.collect(gem.id)
+  assert.equal(gems(game.restore(game.serialize(restored)).terrain).length,0)
+})
