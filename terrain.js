@@ -297,7 +297,8 @@ const Soil = (() => {
 
   // Separate from the normal ore grid and from treasure IDs. One roll per channel.
   const lavaGemBase = layers * size * size + 1024;
-  const hasLavaDiamond = (seed,id) => noise(id,17,31,seed ^ 0x4912ace) < .10;
+  const lavaDiamondChance = .30;
+  const hasLavaDiamond = (seed,id) => noise(id,17,31,seed ^ 0x4912ace) < lavaDiamondChance;
   const diamond = minerals.findIndex(ore => ore.key === 'diamond');
 
   function bounds(edit, padding = 0) {
@@ -730,7 +731,7 @@ const Soil = (() => {
     return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, hasLavaDiamond, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, lavaDiamondChance, hasLavaDiamond, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

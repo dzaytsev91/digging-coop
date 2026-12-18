@@ -42,13 +42,24 @@ test('the chisel is a permanent purchase and breaks rock slowly without battery 
   assert.equal(game.excavate(s,{point:{x:0,y:0,z:0},direction:down}).status,'charge')
 })
 
-test('one deterministic roll per eruption, about ten percent, independent of pool size',()=>{
+test('one deterministic roll per eruption, about thirty percent, independent of pool size',()=>{
   let found=0
   for(let seed=1;seed<=10000;seed++) if(soil.hasLavaDiamond(seed,0)) found++
-  assert.ok(found>940 && found<1060)
+  assert.ok(found>2850 && found<3150)
   const {t,flow}=pool(5)
   t.coolLava(flow.started+10000)
   assert.equal(gems(t).length,0)
+})
+
+test('the expanded diamond roll produces the same gem for a live miner and a joining peer',()=>{
+  const {s,t,flow}=pool(3)
+  t.coolLava(flow.started+10000)
+  const [gem]=gems(t)
+  assert.ok(gem)
+  const peer=game.restore(game.serialize(s),undefined,{fromServer:true})
+  assert.deepEqual(gems(peer.terrain),[gem])
+  t.collect(gem.id)
+  assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[])
 })
 
 test('a cooled diamond is hidden, exposed by small chips, then mined and sold once',()=>{
