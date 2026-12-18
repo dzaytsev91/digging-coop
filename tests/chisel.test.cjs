@@ -88,7 +88,7 @@ test('a one-cell pool still holds two distinct diamonds on a bonus roll',()=>{
 })
 
 test('a surface diamond protrudes from basalt, stays attached and takes one chisel hit',()=>{
-  const {s,t,flow}=pool(7)
+  const {s,t,flow}=pool(22)
   assert.equal(gems(t).length,0)
   t.coolLava(flow.started+10000)
   const [gem]=gems(t)
@@ -108,15 +108,33 @@ test('a surface diamond protrudes from basalt, stays attached and takes one chis
   assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[])
 })
 
-test('a pool with no headroom keeps its diamond inside the crust',()=>{
-  const t=game.createGame(7).terrain
+test('surface diamonds use each of the six faces and stay attached to the crust',()=>{
+  const centre={x:1,y:-22,z:1}
+  const faces=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
+  for(const [i,seed] of [7,8,22,58,1,21].entries()){
+    const s=game.createGame(seed),t=s.terrain
+    t.cut({...centre,radius:1,flow:{...centre,id:0,started:0,cells:[centre],streams:[]}})
+    t.coolLava(10000)
+    const [gem]=gems(t)
+    const [dx,dy,dz]=faces[i]
+    const projection=(gem.x-centre.x)*dx+(gem.y-centre.y)*dy+(gem.z-centre.z)*dz
+    assert.ok(projection > (dy ? .2 : .32))
+    assert.ok(t.isExposed(gem))
+    assert.ok(t.basaltAt(gem.x-dx*.1,gem.y-dy*.1,gem.z-dz*.1)>0)
+    assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[gem])
+  }
+})
+
+test('a blocked bottom face keeps the diamond beneath the pool instead of moving it to the top',()=>{
+  const t=game.createGame(58).terrain
   const p={x:1,y:-22,z:1}
-  t.cut({...p,radius:.3,flow:{...p,id:0,started:0,cells:[p],streams:[]}})
+  t.cut({...p,y:p.y+.15,radius:.3,flow:{...p,id:0,started:0,cells:[p],streams:[]}})
   t.coolLava(10000)
   const [gem]=gems(t)
-  assert.ok(gem)
-  assert.deepEqual([gem.x,gem.y,gem.z],[p.x,p.y,p.z])
+  assert.ok(gem.y<p.y && t.basaltAt(gem.x,gem.y,gem.z)>0)
   assert.equal(t.isExposed(gem),false)
+  t.cut({...p,y:p.y-.45,radius:.38,shovel:true,strata:true})
+  assert.ok(t.isExposed(gem))
 })
 
 test('a cooled diamond is hidden, exposed by small chips, then mined and sold once',()=>{

@@ -320,8 +320,9 @@ const Soil = (() => {
     return {x, y: 0.14, z, yaw: 0, pitch: -0.65, vy: 0};
   }
 
+  const faces = [[1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1]];
   const directions = [
-    [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
+    ...faces,
     [0.577,0.577,0.577], [-0.577,0.577,0.577], [0.577,0.577,-0.577], [-0.577,0.577,-0.577],
     [0.577,-0.577,0.577], [-0.577,-0.577,0.577], [0.577,-0.577,-0.577], [-0.577,-0.577,-0.577],
   ];
@@ -578,7 +579,7 @@ const Soil = (() => {
       const placed = pinned && [pinned.x,pinned.y,pinned.z].every(Number.isFinite) &&
         Math.abs(pinned.x-edit.x)<=edit.radius && Math.abs(pinned.z-edit.z)<=edit.radius &&
         Math.abs(pinned.y-edit.y)<=edit.crustHeight;
-      // Preserve every previous buried, exposed or manually placed primary gem.
+      // The surface roll is separate from the face and the bonus diamond roll.
       const roll = noise(channel,17,31,seed ^ 0x4912ace);
       const start = Math.floor(noise(channel,42,8,seed ^ 0x183f) * cells.length);
       const first = placed ? pinned : diamondPosition(start,roll >= .30 && roll < .55);
@@ -594,19 +595,33 @@ const Soil = (() => {
       }
 
       function diamondPosition(index,exposed,avoid) {
-        let buried;
+        // Choose the face before looking for room. A broad top or an obstructed
+        // underside must not skew this roll. Give each diamond its own direction.
+        const side = noise(channel,219,avoid ? 95 : 32,Math.imul(seed,0x9e3779b1));
+        const [dx,dy,dz] = faces[Math.floor(side*faces.length)];
+        const apart = p => !avoid || Math.hypot(p.x-avoid.x,p.y-avoid.y,p.z-avoid.z) >= .35;
+        let buried,covered;
         for (let i=0; i<cells.length; i++) {
           const cell = cells[(index+i)%cells.length];
-          const {x,z} = cell;
-          if (avoid && Math.hypot(x-avoid.x,z-avoid.z) < .45) continue;
-          buried ??= cell;
-          if (!exposed) return cell;
-          // Leave the base embedded and check the actual cave for headroom.
-          const y = cell.y + lava.field(edit,x,cell.y,z) + .045;
-          if (density(x,y,z) < -.025 && density(x,y+.2,z) < -.08 &&
-              basaltAt(x,y-.1,z) > .02) return {x,y,z};
+          const {x,y,z} = cell;
+          if (!avoid || Math.hypot(x-avoid.x,z-avoid.z) >= .45) buried ??= cell;
+          if (!exposed) {
+            if (buried) return buried;
+            continue;
+          }
+          // The pool consists of flattened ellipsoids. Reject seams inside the pool.
+          const radius = lava.field(edit,x,y,z) * (dy ? 1 : 1.6);
+          const at = d => ({x:x+dx*d,y:y+dy*d,z:z+dz*d});
+          const edge = at(radius);
+          if (Math.abs(lava.field(edit,edge.x,edge.y,edge.z)) > .001) continue;
+          const point = at(radius+.045), clear = at(radius+.245);
+          if (apart(point) && density(point.x,point.y,point.z) < -.02 &&
+              density(clear.x,clear.y,clear.z) < -.06) return point;
+          // Soil against this side hides the gem until that face is uncovered.
+          const inset = at(radius-.035);
+          if (!covered && apart(inset)) covered = inset;
         }
-        if (buried) return buried;
+        if (covered || buried) return covered || buried;
         // Even a single cell has at least 32 cm of basalt on either side.
         const {x,y,z} = cells[index];
         return {x:x+(x>=avoid.x ? .31 : -.31),y,z};
