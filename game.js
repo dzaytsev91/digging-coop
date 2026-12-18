@@ -842,6 +842,7 @@
     orient();
     if (result.lava) {
       heat.hotSince = undefined;
+      ui.hud.classList.remove('burning');
       ui['lava-warning'].hidden = true;
       notify('Вы погибли в лаве · Рюкзак потерян. Вы снова на поверхности.');
       ui.view.animate([{filter:'sepia(1) saturate(5)'},{filter:'none'}],{duration:700});
@@ -1090,7 +1091,8 @@
   function updateLava() {
     const t = state.terrain, now = Date.now()-serverOffset;
     const warning = ui['lava-warning'];
-    const hot = t.lava.active.size && t.lava.contact(player,now,1.55);
+    const hot = t.lava.active.size > 0 && t.lava.contact(player,now,1.55);
+    if (hot !== (heat.hotSince !== undefined)) ui.hud.classList.toggle('burning',hot);
     const dead = rules.lavaExposure(heat,hot,now);
     let left = 0;
     if (dead && !Coop.room) {
@@ -1104,7 +1106,7 @@
       }
       warning.hidden = !left;
       if (left) {
-        const message = hot ? 'Выйди из лавы! До гибели ' +
+        const message = hot ? 'Лава обжигает! Уходи!\nДо гибели ' +
           Math.max(0,Math.ceil((3000-(now-(heat.hotSince ?? now)))/1000)) + ' с' :
           'Лава · застынет через ' + Math.min(10,left) + ' с';
         if (warning.textContent !== message) warning.textContent = message;

@@ -289,6 +289,23 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   border-radius: 8px; font-size: .93rem; font-weight: 700;
 }
 
+#hud.burning::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, #ff26000a 12%, #ff21002b 47%, #eb100099 79%, #ab0000ed);
+  box-shadow: inset 0 0 7vmin #ff1500b3;
+}
+#hud.burning #lava-warning {
+  top: min(30%, 50% - 84px); z-index: 3; white-space: pre-line;
+  background: #510d0df5; color: #ffd7c9; border-color: #ff7b5d;
+  box-shadow: 0 4px 18px #3d000066; font-variant-numeric: tabular-nums;
+  line-height: 1.4; font-size: 14px;
+}
+#hud.burning #lava-warning::first-line { color: #fff; font-size: clamp(16px, 2.4vmin, 20px); font-weight: 800; }
+@media (prefers-reduced-motion: no-preference) {
+  #hud.burning::before { animation: lava-heat 3s linear both; }
+  @keyframes lava-heat { from { opacity: .63; } to { opacity: 1; } }
+}
+
 @media (pointer: coarse) {
   #game {
     --left: max(10px,env(safe-area-inset-left));
