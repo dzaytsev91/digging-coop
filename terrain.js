@@ -295,12 +295,10 @@ const Soil = (() => {
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
   }
 
-  // Separate from the normal ore grid and from treasure IDs. One roll per channel.
-  const lavaGemBase = layers * size * size + 1024;
-  // Preserve the buried 30% from earlier saves. The extra 10% prefer an exposed spot.
-  const lavaDiamondChance = .40;
-  const lavaDiamondRoll = (seed,id) => noise(id,17,31,seed ^ 0x4912ace);
-  const hasLavaDiamond = (seed,id) => lavaDiamondRoll(seed,id) < lavaDiamondChance;
+  // Keep the original IDs stable even when new lava channels are added.
+  const lavaGemBase = layers * size * size + 1024, bonusGemBase = lavaGemBase + 1024;
+  const bonusDiamondChance = .30;
+  const lavaDiamondCount = (seed,id) => noise(id,88,66,seed ^ 0x7d09ab) < bonusDiamondChance ? 2 : 1;
   const diamond = minerals.findIndex(ore => ore.key === 'diamond');
 
   function bounds(edit, padding = 0) {
@@ -536,31 +534,45 @@ const Soil = (() => {
       }
     }
 
-    function placeLavaDiamond(edit, cells) {
+    function placeLavaDiamonds(edit, cells) {
+      const channel = edit.crust;
       const pinned = edit.diamond;
       const placed = pinned && [pinned.x,pinned.y,pinned.z].every(Number.isFinite) &&
         Math.abs(pinned.x-edit.x)<=edit.radius && Math.abs(pinned.z-edit.z)<=edit.radius &&
         Math.abs(pinned.y-edit.y)<=edit.crustHeight;
-      const roll = lavaDiamondRoll(seed,edit.crust);
-      if (!placed && roll >= lavaDiamondChance) return;
-      const index = Math.floor(noise(edit.crust,42,8,seed ^ 0x183f) * cells.length);
-      let point = placed ? pinned : cells[index];
-      if (!placed && roll >= .30) {
-        // At a cell's centre the crust field equals its vertical radius. Leave the base
-        // embedded and check the actual cave for headroom, including higher flow layers.
+      // Preserve every previous buried, exposed or manually placed primary gem.
+      const roll = noise(channel,17,31,seed ^ 0x4912ace);
+      const start = Math.floor(noise(channel,42,8,seed ^ 0x183f) * cells.length);
+      const first = placed ? pinned : diamondPosition(start,roll >= .30 && roll < .55);
+      add(lavaGemBase + channel,first);
+      if (lavaDiamondCount(seed,channel) === 2) {
+        const next = Math.floor(noise(channel,26,93,seed ^ 0x271f) * cells.length);
+        const exposed = noise(channel,56,19,seed ^ 0x9a71) < .25;
+        add(bonusGemBase + channel,diamondPosition(next,exposed,first));
+      }
+
+      function add(id,{x,y,z}) {
+        lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
+      }
+
+      function diamondPosition(index,exposed,avoid) {
+        let buried;
         for (let i=0; i<cells.length; i++) {
           const cell = cells[(index+i)%cells.length];
           const {x,z} = cell;
+          if (avoid && Math.hypot(x-avoid.x,z-avoid.z) < .45) continue;
+          buried ??= cell;
+          if (!exposed) return cell;
+          // Leave the base embedded and check the actual cave for headroom.
           const y = cell.y + lava.field(edit,x,cell.y,z) + .045;
           if (density(x,y,z) < -.025 && density(x,y+.2,z) < -.08 &&
-              basaltAt(x,y-.1,z) > .02) {
-            point = {x,y,z};
-            break;
-          }
+              basaltAt(x,y-.1,z) > .02) return {x,y,z};
         }
+        if (buried) return buried;
+        // Even a single cell has at least 32 cm of basalt on either side.
+        const {x,y,z} = cells[index];
+        return {x:x+(x>=avoid.x ? .31 : -.31),y,z};
       }
-      const {x,y,z} = point, id = lavaGemBase + edit.crust;
-      lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
     }
 
     function cut(edit, onLoose) {
@@ -581,7 +593,7 @@ const Soil = (() => {
         }
       }
       if (Array.isArray(edit.collapsed)) collapse(edit.collapsed);
-      if (pool?.length) placeLavaDiamond(edit,pool);
+      if (pool?.length) placeLavaDiamonds(edit,pool);
       if (edit.blast) {
         for (const ore of nearby(bounds(edit,.6))) {
           if (ore.mineral !== undefined &&
@@ -704,7 +716,9 @@ const Soil = (() => {
     }
 
     function collect(id) {
-      if (id < layers * size * size || (id >= lavaGemBase && id < lavaGemBase + lava.channels.length) || extras.has(id) || treasures.some(treasure => treasure.id === id)) collected.add(id);
+      const lavaGem = (id >= lavaGemBase && id < lavaGemBase + lava.channels.length) ||
+        (id >= bonusGemBase && id < bonusGemBase + lava.channels.length);
+      if (id < layers * size * size || lavaGem || extras.has(id) || treasures.some(treasure => treasure.id === id)) collected.add(id);
     }
 
     function migrate(id) {
@@ -747,7 +761,7 @@ const Soil = (() => {
     return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, lavaDiamondChance, hasLavaDiamond, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, bonusDiamondChance, lavaDiamondCount, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;

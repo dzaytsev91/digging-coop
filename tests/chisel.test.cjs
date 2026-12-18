@@ -42,24 +42,49 @@ test('the chisel is a permanent purchase and breaks rock slowly without battery 
   assert.equal(game.excavate(s,{point:{x:0,y:0,z:0},direction:down}).status,'charge')
 })
 
-test('one deterministic roll per eruption, about forty percent, independent of pool size',()=>{
-  let found=0
-  for(let seed=1;seed<=10000;seed++) if(soil.hasLavaDiamond(seed,0)) found++
-  assert.ok(found>3850 && found<4150)
-  const {t,flow}=pool(5)
-  t.coolLava(flow.started+10000)
-  assert.equal(gems(t).length,0)
+test('every flow gets a diamond with a thirty percent chance of one extra',()=>{
+  let doubles=0
+  for(let seed=1;seed<=10000;seed++){
+    const count=soil.lavaDiamondCount(seed,0)
+    assert.ok(count===1 || count===2)
+    if(count===2) doubles++
+  }
+  assert.ok(doubles>2850 && doubles<3150)
+  for(const seed of [1,3,4,5,6,7,13]){
+    const {t,flow}=pool(seed)
+    t.coolLava(flow.started+10000)
+    assert.equal(gems(t).length,soil.lavaDiamondCount(seed,0))
+  }
 })
 
-test('the expanded diamond roll produces the same gem for a live miner and a joining peer',()=>{
+test('two miners see the same pair and collecting either gem leaves the other in place',()=>{
   const {s,t,flow}=pool(3)
   t.coolLava(flow.started+10000)
-  const [gem]=gems(t)
-  assert.ok(gem)
-  const peer=game.restore(game.serialize(s),undefined,{fromServer:true})
-  assert.deepEqual(gems(peer.terrain),[gem])
-  t.collect(gem.id)
-  assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[])
+  const pair=gems(t)
+  assert.equal(pair.length,2)
+  const [a,b]=pair
+  assert.notEqual(a.id,b.id)
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>.4)
+  for(const [first,other] of [[a,b],[b,a]]){
+    const peer=game.restore(game.serialize(s),undefined,{fromServer:true})
+    assert.deepEqual(gems(peer.terrain),pair)
+    peer.terrain.collect(first.id)
+    const saved=game.restore(game.serialize(peer))
+    assert.deepEqual(gems(saved.terrain),[other])
+    saved.terrain.collect(other.id)
+    assert.deepEqual(gems(game.restore(game.serialize(saved)).terrain),[])
+  }
+})
+
+test('a one-cell pool still holds two distinct diamonds on a bonus roll',()=>{
+  const t=game.createGame(3).terrain
+  const p={x:1,y:-22,z:1}
+  t.cut({...p,radius:.35,flow:{...p,id:0,started:0,cells:[p],streams:[]}})
+  t.coolLava(10000)
+  const [a,b]=gems(t)
+  assert.ok(a && b)
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>=a.radius+b.radius)
+  for(const gem of [a,b]) assert.ok(t.basaltAt(gem.x,gem.y,gem.z)>0)
 })
 
 test('a surface diamond protrudes from basalt, stays attached and takes one chisel hit',()=>{
@@ -141,7 +166,7 @@ test('a saved diamond position lets a single cooled pool contain a collectible t
   const {x,y,z}=flow.cells[0]
   t.coolLava(flow.started+10000)
   const saved=game.serialize(s)
-  assert.equal(gems(t).length,0)
+  assert.equal(gems(t).length,1)
   saved.cuts.at(-1).diamond={x,y,z}
   const restored=game.restore(saved)
   const [gem]=gems(restored.terrain)

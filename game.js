@@ -3,8 +3,8 @@
 (() => {
   const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
   const rules = Excavation;
-  for (const label of document.querySelectorAll('[data-lava-chance]')) {
-    label.textContent = Math.round(Soil.lavaDiamondChance * 100) + '%';
+  for (const label of document.querySelectorAll('[data-bonus-chance]')) {
+    label.textContent = Math.round(Soil.bonusDiamondChance * 100) + '%';
   }
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();

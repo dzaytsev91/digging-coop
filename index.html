@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.79">
+  <meta name="game-release" content="7.80">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
   <link rel="stylesheet" href="style.css?v=7.77">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="lava.js?v=7.71"></script>
-  <script defer src="terrain.js?v=7.79"></script>
+  <script defer src="terrain.js?v=7.80"></script>
   <script defer src="logic.js?v=7.75"></script>
   <script defer src="terrain-mesh.js?v=7.66"></script>
   <script defer src="daylight.js?v=7.37"></script>
@@ -18,7 +18,7 @@
   <script defer src="effects.js?v=7.75"></script>
   <script defer src="world.js?v=7.75"></script>
   <script defer src="coop.js?v=7.62"></script>
-  <script defer src="game.js?v=7.78"></script>
+  <script defer src="game.js?v=7.80"></script>
 </head>
 <body>
   <main id="game">
@@ -61,7 +61,7 @@
           <path fill="#4894b5" d="M1 11h11l6 19Zm23 0h11L18 30Z"/>
           <path fill="#fff" d="m12 11 6-9 6 9Z"/>
         </svg>
-        <div><strong>Алмазы в лаве</strong><small>Шанс <span data-lava-chance></span></small><p id="lava-tip-text"></p></div>
+        <div><strong>В лаве есть алмаз</strong><small>Второй — <span data-bonus-chance></span></small><p id="lava-tip-text"></p></div>
       </aside>
       <div id="throw-timer" hidden></div>
       <div id="discovery" role="status" hidden>
@@ -171,7 +171,7 @@
           <small><span class="desktop-instruction">G · бросить. </span>Через 3 с разрушает скалу и руду в радиусе 1,5 м.</small></div>
           <button id="buy-dynamite" class="secondary" aria-label="Купить динамит за 50 ₽">Купить за 50 ₽</button></div>
         <div class="upgrade"><div><strong>Молоток и зубило</strong>
-          <small>Автоматически дробят скалу и остывшую лаву без заряда. Шанс найти алмаз в застывшем потоке — <span data-lava-chance></span>. Динамит его уничтожит.</small></div>
+          <small>Автоматически дробят скалу и остывшую лаву без заряда. В каждом потоке есть алмаз, а с шансом <span data-bonus-chance></span> — два. Динамит уничтожает алмазы.</small></div>
           <button id="buy-chisel" class="secondary"></button></div>
         <h3 class="shop-subtitle">Улучшения</h3>
         <div id="upgrades"></div>
