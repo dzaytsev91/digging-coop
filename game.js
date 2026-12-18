@@ -688,21 +688,15 @@
     player.vy = 0;
   }
 
-  function stepAcross(dx, dz) {
+  function stepAcross(dx, dz, thrusting) {
     const x = THREE.MathUtils.clamp(player.x + dx, -23, 23);
     const z = THREE.MathUtils.clamp(player.z + dz, -23, 23);
     if (fitPosition(x, player.y, z)) return;
-    if (player.grounded) {
-      const step = stepUp(collides, player, x, z);
-      if (!step && Math.abs(x)<22.9 && Math.abs(z)<22.9) {
-        const detour = Soil.deflectStep(collides,player,dx,dz);
-        if (detour) {
-          Object.assign(player,detour);
-          return;
-        }
-      }
-      if (step) {
-        Object.assign(player, step);
+    if (player.grounded || thrusting) {
+      const step = player.grounded && stepUp(collides,player,x,z);
+      const next = step || (Math.abs(x)<22.9 && Math.abs(z)<22.9 && Soil.deflectStep(collides,player,dx,dz));
+      if (next) {
+        Object.assign(player,next);
         return;
       }
     }
@@ -719,11 +713,12 @@
       const liftSpeed = Math.min(jetpack.speed,player.vy + (jetpack.thrust-rules.gravity) * burnTime);
       player.vy = Math.max(-13,liftSpeed - rules.gravity * (dt-burnTime));
       state.fuel = Math.max(0,state.fuel - burnTime * rules.jetpackBurnRate);
-      return;
+      return true;
     }
     if (player.grounded && !keys.has('Jetpack')) state.fuel = Math.min(jetpack.seconds, state.fuel + dt * 2.6);
     if (player.grounded && keys.has('Space')) player.vy = 5.3;
     player.vy = Math.max(-13, player.vy - rules.gravity * dt);
+    return false;
   }
 
   let eyeOffset = 0;
@@ -744,13 +739,20 @@
     const dx = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
     const dz = (-forward * Math.cos(yaw) - strafe * Math.sin(yaw)) * speed;
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.052));
-    for (let i = 0; i < steps && walk; i++) stepAcross(dx / steps, dz / steps);
-    lift(dt);
+    const thrusting = lift(dt);
+    for (let i = 0; i < steps && walk; i++) stepAcross(dx / steps, dz / steps, thrusting);
     const verticalSteps = Math.max(1, Math.ceil(Math.abs(player.vy * dt) / 0.055));
     const dy = player.vy * dt / verticalSteps;
     player.grounded = false;
     for (let i = 0; i < verticalSteps; i++) {
       const contact = verticalContact(collides, player, dy);
+      if (contact.blocked && thrusting && dy > 0) {
+        const slide = Soil.glideUp(state.terrain,collides,player,dy);
+        if (slide) {
+          Object.assign(player,slide);
+          continue;
+        }
+      }
       player.y = contact.y;
       if (contact.blocked) {
         player.grounded = contact.grounded;

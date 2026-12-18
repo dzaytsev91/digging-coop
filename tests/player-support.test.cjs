@@ -87,3 +87,50 @@ test('running can deflect around a slanted edge without crossing a wall', () => 
   }
   assert.equal(deflectStep(x=>x>.001,player,.05,0),null)
 })
+
+test('jetpack glides past ridges on either shoulder without crossing solid terrain', () => {
+  const { glideUp } = require('../terrain.js')
+  for (const [nx,nz] of [[1,0],[-1,0],[.6,-.8],[-.8,-.6]]) {
+    const terrain={density:(x,y,z)=>x*nx+z*nz-.22+Math.min(.16,Math.max(0,(y+4)*.68))}
+    const collides=collisionFor(terrain)
+    const p={x:0,y:-5.75,z:0}
+    assert.ok(!collides(p.x,p.y,p.z))
+    for (let i=0;i<42;i++) {
+      const next = collides(p.x,p.y+.04,p.z) ? glideUp(terrain,collides,p,.04) : {...p,y:p.y+.04}
+      assert.ok(next)
+      assert.ok(next.y>p.y && next.y<=p.y+.04)
+      assert.ok(Math.hypot(next.x-p.x,next.z-p.z)<=.04)
+      assert.ok(!collides(next.x,next.y,next.z))
+      Object.assign(p,next)
+    }
+    assert.ok(p.y>-4.55 && p.x*nx+p.z*nz<-.1)
+  }
+})
+
+test('jetpack cannot pass through a ceiling, a sealed lip or a thin side wall', () => {
+  const { glideUp } = require('../terrain.js')
+  const p={x:0,y:-4,z:0}
+  const ceiling={density:(x,y)=>y+2.33}
+  assert.equal(glideUp(ceiling,collisionFor(ceiling),p,.04),null)
+  const slope={density:(x,y)=>x-.21+Math.max(0,y+2.40)}
+  const wall=(x,y,z)=>x<-.001 || bodyIntersects(slope,x,y,z)
+  assert.equal(glideUp(slope,wall,p,.05),null)
+  assert.deepEqual(p,{x:0,y:-4,z:0})
+})
+
+test('jetpack eases around a short flat lip but cannot cross a thin obstacle', () => {
+  const { glideUp } = require('../terrain.js')
+  const terrain={density:(x,y)=>x<.045 && y>-2.32 ? .1 : -.1}
+  const collides=collisionFor(terrain)
+  const p={x:0,y:-4,z:0}
+  assert.ok(collides(p.x,p.y+.04,p.z))
+  const wall=(x,y,z)=>x>.014 && x<.027 || collides(x,y,z)
+  assert.equal(glideUp(terrain,wall,p,.04),null)
+  for (let i=0;i<8 && collides(p.x,p.y+.04,p.z);i++) {
+    const next=glideUp(terrain,collides,p,.04)
+    assert.ok(next && next.x>p.x && next.x-p.x<=.04)
+    assert.ok(!collides(next.x,next.y,next.z))
+    Object.assign(p,next)
+  }
+  assert.ok(!collides(p.x,p.y+.04,p.z))
+})

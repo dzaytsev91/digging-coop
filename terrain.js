@@ -195,11 +195,15 @@ const Soil = (() => {
   const bodyProfile = [[0.04, 0.10], [0.21, 0.20], [0.44, 0.21], [0.66, 0.21],
     [0.89, 0.21], [1.12, 0.21], [1.34, 0.21], [1.55, 0.17], [1.67, 0.11]];
 
-  function bodyIntersects(terrain, x, y, z) {
+  function bodyIntersects(terrain, x, y, z, contact) {
     for (const [height, radius] of bodyProfile) {
       if (y + height >= 0) break;
       for (const [dx, dz] of bodySamples) {
-        if (terrain.density(x + dx * radius, y + height, z + dz * radius) > 0.012) return true;
+        const px = x + dx * radius, py = y + height, pz = z + dz * radius;
+        if (terrain.density(px, py, pz) > 0.012) {
+          if (contact) Object.assign(contact,{x:px,y:py,z:pz});
+          return true;
+        }
       }
     }
     return false;
@@ -231,7 +235,7 @@ const Soil = (() => {
     return null;
   }
 
-  // Project the requested stride onto shallow detours, only while walking.
+  // Project the requested stride onto shallow detours along a wall.
   function deflectStep(collides, {x,y,z}, dx, dz) {
     for (const turn of [.4,-.4,.75,-.75]) {
       const scale = 1 / (1 + turn * turn);
@@ -258,6 +262,40 @@ const Soil = (() => {
         else clear=mid;
       }
       return clear;
+    }
+    return null;
+  }
+
+  // Redirect a blocked powered ascent along the wall. Only accept swept paths
+  // shorter than the thrust step, so sliding never adds speed or crosses a lip.
+  function glideUp(terrain, collides, {x,y,z}, dy) {
+    const contact = {};
+    if (dy <= 0 || !bodyIntersects(terrain,x,y+dy,z,contact)) return null;
+    const {x:a,y:b,z:c} = contact, e = .04;
+    const nx = terrain.density(a-e,b,c)-terrain.density(a+e,b,c);
+    const nz = terrain.density(a,b,c-e)-terrain.density(a,b,c+e);
+    const length = Math.hypot(nx,nz);
+    if (length >= .006) {
+      for (const rise of [.92,.72,.44,.24]) {
+        const side = dy * Math.sqrt(1-rise*rise) / length;
+        const sx = nx*side, sy = dy*rise, sz = nz*side;
+        if (clearMovement(collides,x,y,z,sx,sy,sz)) return {x:x+sx,y:y+sy,z:z+sz};
+      }
+    }
+    // A flat lip has no useful normal. Look just past it, but only move one
+    // short step along a clear route. A continuous ceiling still blocks flight.
+    const headroom = Math.max(.035,dy);
+    for (const reach of [.09,.18]) {
+      for (const [ux,uz] of bodySamples) {
+        const sx = ux*reach, sz = uz*reach;
+        if ((!ux && !uz) || terrain.density(a+sx,b-dy+headroom,c+sz) > .012 ||
+            collides(x+sx,y+headroom,z+sz)) continue;
+        if (clearMovement(collides,x,y,z,sx,0,sz) &&
+            clearMovement(collides,x+sx,y,z+sz,0,headroom,0)) {
+          const step = Math.min(dy*.8,reach);
+          if (!collides(x+ux*step,y,z+uz*step)) return {x:x+ux*step,y,z:z+uz*step};
+        }
+      }
     }
     return null;
   }
@@ -761,7 +799,7 @@ const Soil = (() => {
     return { cuts, lava, coolLava, basaltAt, rocks, rockAt, collected, treasures, hazards, detectorTargets, idAt, coordinates, depositAt, nearby, isExposed, density, bedrock, cut, excavate, settle, collect, migrate };
   }
 
-  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, verticalContact, resumeNearExcavation, depositChance, bonusDiamondChance, lavaDiamondCount, bounds, noise, create };
+  return { size, edge, layers, chunkSize, grid, minerals, treasureKinds, bandAtDepth, bodySamples, bodyIntersects, stepUp, deflectStep, followGround, glideUp, verticalContact, resumeNearExcavation, depositChance, bonusDiamondChance, lavaDiamondCount, bounds, noise, create };
 })();
 
 if (typeof module !== 'undefined') module.exports = Soil;
