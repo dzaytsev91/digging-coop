@@ -39,6 +39,7 @@ const Excavation = (() => {
       seed, discovered:[], chisel:false, dynamite:0, flights:[], terrain: sharedTerrain ?? soil.create(seed, capsules), credits: 0, debt: 0, cargo: minerals.map(() => 0), treasureCargo: treasures.map(() => 0),
       found: [false, false, false], levels: { jetpack: 0, speed: 0, radius: 0, battery: 0, bag: 0 },
       charge: upgrades.battery.values[0], position: null, fuel: 0, lamps: 0, placedLamps: [], record: 0, won: false,
+      digCount: 0, mineralsMined: 0, partialStats: false,
     };
   }
 
@@ -173,6 +174,7 @@ const Excavation = (() => {
       if (deposit.capsule !== undefined) {
         const index = deposit.capsule;
         state.found[index] = true;
+        state.won = state.found.every(Boolean);
         return { status: 'capsule', index };
       }
       if (deposit.treasure !== undefined) {
@@ -212,6 +214,8 @@ const Excavation = (() => {
       Math.hypot(item.x-edit.x,item.y-edit.y,item.z-edit.z) <= radius+.24 &&
       terrain.density(item.x,item.y,item.z) > 0);
     const area = terrain.excavate(edit, takeOre);
+    state.digCount++;
+    state.mineralsMined += picked.length;
     const lampsChanged = removeUnsupportedLamps(state);
     if (buried && terrain.density(buried.x,buried.y,buried.z) <= 0) {
       return {...blast(state,buried),area,lampsChanged};
@@ -512,7 +516,11 @@ const Excavation = (() => {
     state.charge = bounded(data.charge, capacity(state, 'battery'));
     state.record = Number.isFinite(data.record) ? Math.max(0, Math.min(layers, data.record)) : 0;
     state.found = capsules.map(({x, depth, z}) => !state.terrain.depositAt(x, depth, z));
-    state.won = data.won === true && state.found.every(Boolean);
+    state.won = state.found.every(Boolean);
+    state.digCount = bounded(data.digCount, Number.MAX_SAFE_INTEGER);
+    state.mineralsMined = bounded(data.mineralsMined, Number.MAX_SAFE_INTEGER);
+    // Historical cuts have no owner and collected IDs include destroyed deposits.
+    state.partialStats = data.partialStats === true || data.digCount == null || data.mineralsMined == null;
     let remaining = capacity(state, 'bag');
     state.cargo = minerals.map(({key}, index) => {
       const previousIndex = data.version < 4 ? legacyCargo.indexOf(key) : index;

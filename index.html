@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.83">
+  <meta name="game-release" content="7.84">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.82">
+  <link rel="stylesheet" href="style.css?v=7.84">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="lava.js?v=7.71"></script>
   <script defer src="terrain.js?v=7.83"></script>
-  <script defer src="logic.js?v=7.75"></script>
+  <script defer src="logic.js?v=7.84"></script>
   <script defer src="terrain-mesh.js?v=7.66"></script>
   <script defer src="daylight.js?v=7.37"></script>
   <script defer src="field-samples.js?v=7.28"></script>
   <script defer src="effects.js?v=7.75"></script>
   <script defer src="world.js?v=7.75"></script>
   <script defer src="coop.js?v=7.62"></script>
-  <script defer src="game.js?v=7.82"></script>
+  <script defer src="game.js?v=7.84"></script>
 </head>
 <body>
   <main id="game">
@@ -130,6 +130,7 @@
         <h2 id="pause-title">Пауза</h2>
         <p>Прогресс раскопок сохраняется в этом браузере.</p>
         <button id="resume" class="primary">Продолжить</button>
+        <button id="results" class="secondary" hidden>Итоги экспедиции</button>
         <button class="quiet" id="sound" aria-pressed="false">Звук включён</button>
         <button id="rescue" class="secondary danger">Аварийный выход</button>
         <button id="pause-invite" class="secondary room-button" hidden>Скопировать приглашение</button>
@@ -178,7 +179,6 @@
         <div class="upgrade"><div><strong>Лампа · с собой <span id="shop-lamps">0</span></strong>
           <small>Установи на стенку или дно шахты<span class="desktop-instruction"> клавишей L</span>.</small></div>
           <button id="buy-lamp" class="secondary" aria-label="Купить лампу"></button></div>
-        <button id="transmit" class="primary" hidden>Передать сигнал маяков</button>
       </div>
     </section>
 
@@ -204,12 +204,19 @@
     </section>
 
     <section id="ending" class="overlay centered" role="dialog" aria-modal="true" aria-labelledby="ending-title" hidden>
-      <div class="panel compact">
-        <span class="eyebrow"><span class="status-light"></span> СВЯЗЬ ВОССТАНОВЛЕНА</span>
-        <h2 id="ending-title">Сигнал принят</h2>
-        <p>Все три капсулы снова передают данные. Экспедиция завершена.</p>
-        <p id="ending-stats"></p>
-        <button id="continue" class="primary">Вернуться на площадку</button>
+      <div class="panel victory">
+        <div class="eyebrow"><span aria-hidden="true">● ● ●</span> &nbsp; КАПСУЛЫ 3 / 3</div>
+        <h2 id="ending-title">Победа!</h2>
+        <p>Все три капсулы найдены. Миссия выполнена, но ты можешь копать дальше.</p>
+        <dl id="ending-stats">
+          <div><dt>Твоя максимальная глубина</dt><dd id="result-depth"></dd></div>
+          <div id="result-discoveries" hidden><dt>Открыто видов минералов</dt><dd></dd></div>
+          <div id="result-total" hidden><dt>Всего копков в шахте</dt><dd></dd></div>
+          <div><dt>Твои копки</dt><dd id="result-digs"></dd></div>
+          <div><dt>Добыто минералов</dt><dd id="result-ores"></dd></div>
+        </dl>
+        <small id="result-note" hidden>Личные копки и добычу считаем с версии 7.84.</small>
+        <button id="continue" class="primary">Продолжить раскопки</button>
       </div>
     </section>
   </main>

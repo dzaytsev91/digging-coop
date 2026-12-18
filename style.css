@@ -65,7 +65,21 @@ h2 { font-size: clamp(2.15rem, 5vw, 3.2rem); line-height: 1; }
 .upgrade strong { display: block; margin-bottom: 4px; }
 .upgrade small { display: block; color: var(--muted); font-size: .76rem; }
 .upgrade button { white-space: nowrap; }
-#transmit { margin-top: 10px; }
+.victory { width: min(100%, 470px); border-color: #91ddc15c; background: radial-gradient(ellipse at 90% 0, #28544575, transparent 56%), var(--surface); }
+.victory .eyebrow { color: var(--mint); }
+.victory h2 { margin-top: 12px; color: var(--accent); }
+.victory p { margin: 12px 0 18px; max-width: none; }
+#ending-stats { margin: 0; font-size: .94rem; }
+#ending-stats div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+#ending-stats dd { margin: 0; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mint); }
+#result-note { display: block; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+#continue { width: 100%; margin-top: 20px; }
+@media (max-height: 510px) {
+  #ending .victory { padding: 12px 18px; max-height: 100%; overflow: auto; }
+  #ending-title { font-size: 28px; margin-top: 4px; }
+  .victory p, #result-note, #continue { margin: 6px 0 0; }
+  #ending-stats div { padding: 3px 0; font-size: .85rem; }
+}
 #hud { z-index: 2; pointer-events: none; }
 .instrument { background: #19221ed9; border: 1px solid var(--line); border-radius: 10px; padding: 12px 15px; box-shadow: 0 3px 20px #0002; }
 .mission { position: absolute; left: 28px; top: 83px; max-width: min(290px, 52vw); }

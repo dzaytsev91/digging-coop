@@ -23,6 +23,11 @@ test('resources can be exchanged for a working battery upgrade', () => {
   state.credits += rechargePrice(state)
   recharge(state)
   assert.equal(state.charge, upgrades.battery.values[1])
+  rescue(state)
+  const saved = restore(serialize(state))
+  assert.equal(saved.digCount, 8)
+  assert.equal(saved.mineralsMined, 8)
+  assert.equal(saved.partialStats, false)
 })
 
 test('restoring progress keeps excavations and all three capsule discoveries', () => {
@@ -31,9 +36,21 @@ test('restoring progress keeps excavations and all three capsule discoveries', (
     const deposit = state.terrain.depositAt(x, depth, z)
     state.terrain.cut({ x: deposit.x, y: deposit.y + 0.48, z: deposit.z, radius: 0.76 })
     assert.equal(excavate(state, { deposit }).status, 'capsule')
+    assert.equal(state.won, depth === capsules.at(-1).depth)
   }
   const restored = restore(JSON.parse(JSON.stringify(serialize(state))))
   assert.deepEqual(restored.found, [true, true, true])
+  assert.equal(restored.won, true)
+  assert.equal(restored.digCount, 0)
+  assert.equal(restored.mineralsMined, 0)
+  const legacy = {...serialize(state), won:false, record:106.64}
+  delete legacy.digCount
+  delete legacy.mineralsMined
+  const migrated = restore(serialize(restore(legacy)))
+  assert.equal(migrated.won, true)
+  assert.equal(migrated.record, 106.64)
+  assert.equal(migrated.partialStats, true)
+  assert.equal(migrated.digCount, 0)
   assert.equal(restored.terrain.cuts.length, 3)
   assert.equal(restored.charge, upgrades.battery.values[0] - 3)
 })

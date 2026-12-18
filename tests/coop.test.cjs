@@ -72,6 +72,8 @@ test('WebSocket rooms push excavation and presence, keep balances personal, and 
     assert.equal(dug.id,10)
     assert.equal(dug.result.status,'dug')
     assert.equal(dug.player.charge,47)
+    assert.equal(dug.player.digCount,1)
+    assert.equal(dug.player.mineralsMined,dug.result.picked.length)
     const synced = await two.next('change')
     assert.equal(synced.change.revision,1)
     assert.ok(synced.change.cut.radius>0)
@@ -232,6 +234,8 @@ test('SQLite imports older rooms and keeps excavation and private history after 
     const retried = await client.next('synced')
     assert.equal(retried.rejected,0)
     assert.equal(retried.player.charge,47)
+    assert.equal(retried.player.digCount,1)
+    assert.equal(retried.player.partialStats,false)
     assert.equal(retried.snapshot.cuts.length,1)
     client.send({type:'action',id:2,action:{type:'rescue',pose:{...savedDig.pose,y:-8}}})
     const rescued = await client.next('result')
@@ -315,11 +319,16 @@ test('a direct ore strike syncs its soil cut and awards only the miner, once', a
     assert.ok(terrain.density(ore.x,ore.y,ore.z)<0)
     assert.ok(terrain.collected.has(ore.id))
     peer.send({type:'syncDigs',actions:[]})
-    assert.equal(game.cargoCount((await peer.next('synced')).player),0)
+    const observer = (await peer.next('synced')).player
+    assert.equal(game.cargoCount(observer),0)
+    assert.equal(observer.digCount,0)
+    assert.equal(observer.mineralsMined,0)
     miner.send({type:'syncDigs',actions})
     const replay = await miner.next('synced')
     assert.equal(replay.snapshot.cuts.length,2)
     assert.deepEqual(replay.player.cargo,result.player.cargo)
+    assert.equal(replay.player.digCount,2)
+    assert.equal(replay.player.mineralsMined,game.cargoCount(result.player))
   } finally {
     clients.forEach(c => c.socket.terminate())
     await server.shutdown()
@@ -696,11 +705,53 @@ test('a purchased chisel chips an early lava pool for both miners and respects i
     const response=await miner.next('result')
     assert.equal(response.result.status,'dug')
     assert.equal(response.player.charge,0)
+    assert.equal(response.player.digCount,1)
     const {change}=await peer.next('change')
     assert.equal(change.cut.chisel,true)
     assert.equal(change.cut.radius,.17)
     miner.send({type:'action',id:3,action:strike})
     assert.equal((await miner.next('result')).result.status,'waiting')
+  } finally {
+    clients.forEach(c=>c.socket.terminate())
+    await server.shutdown()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
+
+test('the last capsule wins for both players immediately and survives a rejoin', async () => {
+  const game = require('../logic.js')
+  const directory = await mkdtemp(join(tmpdir(),'depth-victory-'))
+  const dataFile = join(directory,'rooms.json'), room = 'e'.repeat(20)
+  const shared = game.createGame(123), t = shared.terrain
+  for (const {x,depth,z} of game.capsules.slice(0,2)) t.collect(t.idAt(x,depth,z))
+  const {x,depth,z} = game.capsules.at(-1)
+  const last = t.depositAt(x,depth,z)
+  t.cut({x:last.x,y:last.y+.48,z:last.z,radius:.76})
+  await writeFile(dataFile,JSON.stringify([[room,{shared:game.serialize(shared)}]]))
+  const server = createCoopServer({dataFile})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const base = 'http://127.0.0.1:'+server.address().port
+  const clients = [1,2,3].map(()=>connect(base.replace('http:','ws:')+'/ws',base))
+  try {
+    await Promise.all(clients.map(c=>c.open))
+    const [miner,peer,rejoin] = clients
+    for (const c of [miner,peer]) {
+      c.send({type:'join',room})
+      assert.equal((await c.next('joined')).snapshot.won,false)
+    }
+    const pose = {x:last.x,y:last.y+1-1.54,z:last.z,yaw:0,pitch:-1.569}
+    miner.send({type:'action',id:1,action:{type:'dig',pose,depositId:last.id}})
+    assert.equal((await miner.next('result')).result.status,'capsule')
+    for (const c of [miner,peer]) {
+      const {change} = await c.next('change')
+      assert.deepEqual(change.found,[true,true,true])
+      assert.equal(change.won,true)
+    }
+    rejoin.send({type:'join',room})
+    const {snapshot,player} = await rejoin.next('joined')
+    assert.equal(snapshot.won,true)
+    assert.equal(player.partialStats,false)
+    assert.equal(player.digCount,0)
   } finally {
     clients.forEach(c=>c.socket.terminate())
     await server.shutdown()

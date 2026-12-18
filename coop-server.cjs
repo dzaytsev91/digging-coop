@@ -233,7 +233,8 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
         edit(room,{cut:shared.terrain.cuts.at(-1),collected:target.deposit?.id,hazardId:result.hazardId,
           lamps:result.lampsChanged ? shared.placedLamps : undefined});
       } else if (['capsule','treasure','blast'].includes(result.status)) {
-        edit(room,{collected:target.deposit.id,found:shared.found});
+        if (result.status === 'capsule') shared.won = state.won;
+        edit(room,{collected:target.deposit.id,found:shared.found,won:shared.won});
       }
       return {...result,point:target.point};
     }
@@ -273,12 +274,6 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
       case 'buy-dynamite': changed = rules.buyDynamite(state); break;
       case 'buy-lamp': changed = rules.buyLamp(state); break;
       case 'recharge': changed = rules.recharge(state,true); break;
-      case 'transmit':
-        if (shared.found.every(Boolean) && !shared.won) {
-          shared.won = changed = true;
-          edit(room,{won:true});
-        }
-        break;
     }
     if (changed) persist(room);
     return {status:changed ? 'ok' : 'unavailable'};

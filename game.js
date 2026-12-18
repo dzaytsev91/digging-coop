@@ -94,6 +94,7 @@
   let reconnectAnchor;
   let revision = -1;
   let digPending = false;
+  let victorySeen = false;
   let blastAck;
   let serverOffset = 0;
   const heat = {};
@@ -136,6 +137,9 @@
     state.dynamite = account.dynamite ?? 0;
     state.chisel = account.chisel === true;
     state.record = Math.max(state.record, account.record);
+    state.digCount = account.digCount ?? 0;
+    state.mineralsMined = account.mineralsMined ?? 0;
+    state.partialStats = account.partialStats ?? true;
   }
 
   function roomAccount(account,field) {
@@ -377,7 +381,7 @@
   function playTradeSound(type) {
     if (muted || audio?.state !== 'running') return;
     if (type === 'sell' || type === 'sell-treasures') fieldEffects?.sale();
-    else if (type !== 'transmit') fieldEffects?.purchase();
+    else fieldEffects?.purchase();
   }
 
   function notify(message) {
@@ -430,7 +434,10 @@
       lockAcquired = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
     }
-    if (next === 'pause') ui.resume.focus({ preventScroll: true });
+    if (next === 'pause') {
+      ui.results.hidden = !missionComplete();
+      ui.resume.focus({ preventScroll: true });
+    }
     if (next === 'inventory') ui['close-bag'].focus({ preventScroll: true });
     if (next === 'shop') ui['close-shop'].focus({ preventScroll: true });
     if (next === 'ending') ui.continue.focus({ preventScroll: true });
@@ -584,8 +591,6 @@
     ui['buy-dynamite'].disabled = state.credits < rules.dynamitePrice;
     ui['buy-chisel'].disabled = state.chisel || state.credits < rules.chiselPrice;
     ui['buy-chisel'].textContent = state.chisel ? 'Куплено' : 'Купить за ' + rules.chiselPrice + ' ₽';
-    ui.transmit.hidden = state.won || !state.found.every(Boolean);
-    ui.transmit.disabled = offline;
     if (offline) {
       for (const button of ui.shop.querySelectorAll('button:not(#close-shop)')) button.disabled = true;
     }
@@ -643,11 +648,10 @@
         return marker;
       }));
     }
-    const next = state.found.some(found => !found);
-    ui.objective.textContent = state.won ? 'Связь восстановлена' :
-      next ? 'Найти сигнальные капсулы' : 'Передать сигнал на станции';
-    ui.signal.textContent = next ? 'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.' :
-      state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
+    const complete = missionComplete();
+    ui.objective.textContent = complete ? 'Миссия выполнена' : 'Найти сигнальные капсулы';
+    ui.signal.textContent = complete ? 'Три маяка на связи' :
+      'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.';
     ui.prompt.textContent = stationInReach() ? (touch ? '' : 'E · магазин') :
       state.charge === 0 && !rules.usesChisel(state,target) ? 'Заряд исчерпан · вернись в магазин' :
         !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
@@ -1153,6 +1157,11 @@
       if (swing) ui.cut.firstElementChild.style.width = progress * 100 + '%';
       if (discoveries.length || !ui.discovery.hidden) showDiscovery(now);
       ui.notice.hidden = now > noticeUntil;
+      if (!victorySeen && missionComplete() && player.grounded && !digPending && !document.hidden &&
+          heat.hotSince === undefined && ui['blast-report'].hidden && (!Coop.room || coopOnline)) {
+        try { victorySeen = localStorage.getItem(victoryKey()) === '1'; } catch {}
+        if (!victorySeen) showResults();
+      }
       if (now - lastHud >= 100) {
         drawHud();
         lastHud = now;
@@ -1201,15 +1210,37 @@
     else fieldEffects?.thrust(0);
   });
 
-  ui.transmit.addEventListener('click', async () => {
-    if (state.won || !state.found.every(Boolean)) return;
-    if (!await purchase('transmit', () => true)) return;
-    state.won = true;
-    save();
-    ui['ending-stats'].textContent = 'Максимальная глубина · ' + formatDepth.format(state.record) + ' м';
+  function missionComplete() {
+    return state.won && !hasPredictedDigs;
+  }
+
+  function victoryKey() {
+    return 'depth-signal-victory:' + (Coop.room ? Coop.room + ':' + coopPlayer : 'solo:' + state.seed);
+  }
+
+  function showResults() {
+    if (!missionComplete()) return;
+    const count = value => value.toLocaleString('ru');
+    state.record = Math.max(state.record, -player.y);
+    ui['result-depth'].textContent = formatDepth.format(state.record) + ' м';
+    ui['result-digs'].textContent = count(state.digCount);
+    ui['result-ores'].textContent = count(state.mineralsMined);
+    for (const id of ['result-digs','result-ores']) ui[id].parentElement.hidden = state.partialStats && !state.digCount;
+    for (const id of ['result-note','result-discoveries','result-total']) ui[id].hidden = !state.partialStats;
+    if (state.partialStats) {
+      // Early shovel cuts predate the shovel flag. Ignore blasts, cooled lava and migrated cells.
+      const total = state.terrain.cuts.filter(c => !c.blast && c.crust === undefined && !c.legacy).length;
+      ui['result-total'].querySelector('dd').textContent = count(total);
+      ui['result-discoveries'].querySelector('dd').textContent = count(state.discovered.length);
+    }
+    if (!victorySeen) sound(530, 0.6);
+    victorySeen = true;
+    try { localStorage.setItem(victoryKey(), '1'); } catch {}
     show('ending');
-    sound(530, 0.6);
-  });
+  }
+
+  ui.results.addEventListener('click', showResults);
+
   function drawRescue() {
     const offline = Coop.room && !coopOnline;
     ui['rescue-confirm'].disabled = rescuePending || offline;
@@ -1272,6 +1303,8 @@
   ui['reset-yes'].addEventListener('click', () => {
     blastAck = undefined;
     ui['blast-report'].hidden = true;
+    victorySeen = false;
+    try { localStorage.removeItem(victoryKey()); } catch {}
     state = rules.createGame(state.seed);
     knownMinerals = new Set();
     discoveries.length = discoveryUntil = 0;
