@@ -297,8 +297,10 @@ const Soil = (() => {
 
   // Separate from the normal ore grid and from treasure IDs. One roll per channel.
   const lavaGemBase = layers * size * size + 1024;
-  const lavaDiamondChance = .30;
-  const hasLavaDiamond = (seed,id) => noise(id,17,31,seed ^ 0x4912ace) < lavaDiamondChance;
+  // Preserve the buried 30% from earlier saves. The extra 10% prefer an exposed spot.
+  const lavaDiamondChance = .40;
+  const lavaDiamondRoll = (seed,id) => noise(id,17,31,seed ^ 0x4912ace);
+  const hasLavaDiamond = (seed,id) => lavaDiamondRoll(seed,id) < lavaDiamondChance;
   const diamond = minerals.findIndex(ore => ore.key === 'diamond');
 
   function bounds(edit, padding = 0) {
@@ -534,24 +536,37 @@ const Soil = (() => {
       }
     }
 
-    function cut(edit, onLoose) {
-      cuts.push(edit);
-      // The final pool tile still has access to the flow before apply retires it.
-      // Replaying the same edits reconstructs the same gem even in an older save.
-      if (edit.crust !== undefined && !edit.trail) {
-        // A saved position overrides only this pool's roll, retaining its normal collection ID.
-        const pinned = edit.diamond;
-        const placed = pinned && [pinned.x,pinned.y,pinned.z].every(Number.isFinite) &&
-          Math.abs(pinned.x-edit.x)<=edit.radius && Math.abs(pinned.z-edit.z)<=edit.radius &&
-          Math.abs(pinned.y-edit.y)<=edit.crustHeight;
-        const cells = lava.active.get(edit.crust)?.cells;
-        if (cells?.length && (placed || hasLavaDiamond(seed,edit.crust))) {
-          const index = Math.floor(noise(edit.crust,42,8,seed ^ 0x183f) * cells.length);
-          const {x,y,z} = placed ? pinned : cells[index];
-          const id = lavaGemBase + edit.crust;
-          lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
+    function placeLavaDiamond(edit, cells) {
+      const pinned = edit.diamond;
+      const placed = pinned && [pinned.x,pinned.y,pinned.z].every(Number.isFinite) &&
+        Math.abs(pinned.x-edit.x)<=edit.radius && Math.abs(pinned.z-edit.z)<=edit.radius &&
+        Math.abs(pinned.y-edit.y)<=edit.crustHeight;
+      const roll = lavaDiamondRoll(seed,edit.crust);
+      if (!placed && roll >= lavaDiamondChance) return;
+      const index = Math.floor(noise(edit.crust,42,8,seed ^ 0x183f) * cells.length);
+      let point = placed ? pinned : cells[index];
+      if (!placed && roll >= .30) {
+        // At a cell's centre the crust field equals its vertical radius. Leave the base
+        // embedded and check the actual cave for headroom, including higher flow layers.
+        for (let i=0; i<cells.length; i++) {
+          const cell = cells[(index+i)%cells.length];
+          const {x,z} = cell;
+          const y = cell.y + lava.field(edit,x,cell.y,z) + .045;
+          if (density(x,y,z) < -.025 && density(x,y+.2,z) < -.08 &&
+              basaltAt(x,y-.1,z) > .02) {
+            point = {x,y,z};
+            break;
+          }
         }
       }
+      const {x,y,z} = point, id = lavaGemBase + edit.crust;
+      lavaGems.set(id,{id,x,y,z,radius:.15,mineral:diamond,kimberlite:true});
+    }
+
+    function cut(edit, onLoose) {
+      cuts.push(edit);
+      // Keep the pool cells before apply retires the flow, then test the indexed crust.
+      const pool = edit.crust !== undefined && !edit.trail && lava.active.get(edit.crust)?.cells;
       lava.apply(edit);
       // Include a margin so normals sampled across chunk borders see the same cavity.
       const area = bounds(edit, 0.22);
@@ -566,6 +581,7 @@ const Soil = (() => {
         }
       }
       if (Array.isArray(edit.collapsed)) collapse(edit.collapsed);
+      if (pool?.length) placeLavaDiamond(edit,pool);
       if (edit.blast) {
         for (const ore of nearby(bounds(edit,.6))) {
           if (ore.mineral !== undefined &&

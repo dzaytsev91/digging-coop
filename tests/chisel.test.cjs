@@ -42,10 +42,10 @@ test('the chisel is a permanent purchase and breaks rock slowly without battery 
   assert.equal(game.excavate(s,{point:{x:0,y:0,z:0},direction:down}).status,'charge')
 })
 
-test('one deterministic roll per eruption, about thirty percent, independent of pool size',()=>{
+test('one deterministic roll per eruption, about forty percent, independent of pool size',()=>{
   let found=0
   for(let seed=1;seed<=10000;seed++) if(soil.hasLavaDiamond(seed,0)) found++
-  assert.ok(found>2850 && found<3150)
+  assert.ok(found>3850 && found<4150)
   const {t,flow}=pool(5)
   t.coolLava(flow.started+10000)
   assert.equal(gems(t).length,0)
@@ -60,6 +60,38 @@ test('the expanded diamond roll produces the same gem for a live miner and a joi
   assert.deepEqual(gems(peer.terrain),[gem])
   t.collect(gem.id)
   assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[])
+})
+
+test('a surface diamond protrudes from basalt, stays attached and takes one chisel hit',()=>{
+  const {s,t,flow}=pool(7)
+  assert.equal(gems(t).length,0)
+  t.coolLava(flow.started+10000)
+  const [gem]=gems(t)
+  assert.ok(gem)
+  assert.equal(gems(t).length,1)
+  assert.ok(t.isExposed(gem))
+  assert.ok(t.density(gem.x,gem.y,gem.z)<0)
+  assert.ok(t.basaltAt(gem.x,gem.y-gem.radius*.75,gem.z)>0)
+  const hit=game.traceGround(t,{x:gem.x,y:gem.y+.3,z:gem.z},down,1)
+  assert.ok(hit && hit.point.y<gem.y && hit.point.y>gem.y-.1)
+  const peer=game.restore(game.serialize(s),undefined,{fromServer:true})
+  assert.deepEqual(gems(peer.terrain),[gem])
+  assert.equal(game.excavate(s,{deposit:gem}).status,'chisel')
+  s.chisel=true
+  assert.equal(game.excavate(s,{deposit:gem}).status,'ore')
+  assert.equal(s.cargo[gem.mineral],1)
+  assert.deepEqual(gems(game.restore(game.serialize(s)).terrain),[])
+})
+
+test('a pool with no headroom keeps its diamond inside the crust',()=>{
+  const t=game.createGame(7).terrain
+  const p={x:1,y:-22,z:1}
+  t.cut({...p,radius:.3,flow:{...p,id:0,started:0,cells:[p],streams:[]}})
+  t.coolLava(10000)
+  const [gem]=gems(t)
+  assert.ok(gem)
+  assert.deepEqual([gem.x,gem.y,gem.z],[p.x,p.y,p.z])
+  assert.equal(t.isExposed(gem),false)
 })
 
 test('a cooled diamond is hidden, exposed by small chips, then mined and sold once',()=>{
