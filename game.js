@@ -6,6 +6,13 @@
   const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
+  const dynamiteHint = touch ? 'нужен динамит' : 'нужен динамит (G)';
+  const stick = {id:null, x:0, y:0};
+  if (touch) {
+    const journal = document.querySelector('.mission');
+    journal.append(ui.stratum,ui.record,ui['field-clock']);
+    ui['inventory-items'].after(journal);
+  }
   const spawn = rules.spawn;
   let state = Coop.room ? rules.createGame(5) : load();
   let world;
@@ -406,6 +413,7 @@
     fieldEffects?.thrust(0);
     eyeOffset = gait = 0;
     keys.clear();
+    resetStick();
     digging = false;
     digRequested = false;
     swing = null;
@@ -611,7 +619,12 @@
       ui.fuel.value = state.fuel;
       ui['fuel-count'].textContent = Math.ceil(100 * state.fuel / tank) + '%';
     }
-    ui['touch-jetpack'].disabled = !tank;
+    if (touch) {
+      ui['touch-jetpack'].hidden = !tank;
+      ui['touch-lamp'].hidden = !state.lamps;
+      ui['lamp-stock'].textContent = state.lamps;
+      ui['throw-dynamite'].hidden = !state.dynamite;
+    }
     const signals = state.found.join(',');
     if (signals !== previousSignals) {
       previousSignals = signals;
@@ -627,13 +640,13 @@
       next ? 'Найти сигнальные капсулы' : 'Передать сигнал на станции';
     ui.signal.textContent = next ? 'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.' :
       state.won ? 'Три маяка на связи' : 'Все капсулы найдены';
-    ui.prompt.textContent = stationInReach() ? (touch ? 'Стойка магазина' : 'E · магазин') :
+    ui.prompt.textContent = stationInReach() ? (touch ? '' : 'E · магазин') :
       state.charge === 0 ? 'Заряд исчерпан · вернись в магазин' :
         !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
           'Темно · лампы продаются в магазине') :
           depth < 0.2 && shopDistance() < 7 ? 'Снабжение · ' + Math.ceil(shopDistance()) + ' м · ' +
             directionTo(rules.shop.counterX, rules.shop.counterZ) : '';
-    ui['touch-station'].disabled = !stationInReach();
+    ui['touch-station'].hidden = !stationInReach();
   }
 
   const { bodySamples, bodyIntersects, stepUp, verticalContact } = Soil;
@@ -716,8 +729,8 @@
     }
     rescueOverlap();
     const {x:startX,y:startY,z:startZ,grounded:wasGrounded} = player;
-    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) - stick.y;
+    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + stick.x;
     const walk = Math.hypot(forward, strafe);
     const speed = 3.55 * dt / Math.max(1, walk);
     const dx = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * speed;
@@ -799,8 +812,8 @@
       return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
     }
     if (target.lava) return 'Лава · дождись застывания';
-    if (target.kind === 4) return 'Базальт · нужен динамит (G)';
-    if (target.kind === 3) return 'Скала · нужен динамит (G)';
+    if (target.kind === 4) return 'Базальт · ' + dynamiteHint;
+    if (target.kind === 3) return 'Скала · ' + dynamiteHint;
     return target.kind === 2 ? 'Несущая порода' : 'Порода';
   }
 
@@ -865,7 +878,7 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { lava:'Лава · дождись застывания', basalt:'Базальт · нужен динамит (G)', rock: 'Скала · нужен динамит (G)', solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
+    const messages = { lava:'Лава · дождись застывания', basalt:'Базальт · ' + dynamiteHint, rock: 'Скала · ' + dynamiteHint, solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
       full: 'Рюкзак полон · сдай образцы на станции' };
     if (!soundLocally && (result.status === 'rock' || result.status === 'basalt' || result.status === 'solid') &&
         !muted && audio?.state === 'running') fieldEffects?.rock();
@@ -1185,6 +1198,7 @@
     swing = null;
     eyeOffset = gait = 0;
     keys.clear();
+    resetStick();
     Object.assign(player, spawn, {grounded: false});
     Object.assign(lastClear, player);
     yaw = spawn.yaw;
@@ -1409,18 +1423,54 @@
   document.addEventListener('pointerup', release);
   document.addEventListener('pointercancel', release);
 
+  function resetStick() {
+    if (stick.id === null) return;
+    Object.assign(stick,{id:null,x:0,y:0});
+    ui.stick.firstElementChild.style.transform = '';
+  }
+  function steer(event) {
+    if (event.pointerId !== stick.id) return;
+    const dx = event.clientX - stick.cx, dy = event.clientY - stick.cy;
+    const distance = Math.hypot(dx,dy);
+    const scale = Math.min(1,Math.max(0,(distance-5)/(stick.radius-5))) / (distance || 1);
+    stick.x = dx*scale;
+    stick.y = dy*scale;
+    ui.stick.firstElementChild.style.transform =
+      'translate('+stick.x*stick.radius+'px,'+stick.y*stick.radius+'px)';
+  }
+  ui.stick.addEventListener('pointerdown',event=>{
+    if (stick.id !== null || screen !== 'play') return;
+    const rect = ui.stick.getBoundingClientRect();
+    Object.assign(stick,{id:event.pointerId,cx:rect.left+rect.width/2,cy:rect.top+rect.height/2,radius:rect.width*.31});
+    ui.stick.setPointerCapture(stick.id);
+    steer(event);
+  });
+  ui.stick.addEventListener('pointermove',steer);
+  ui.stick.addEventListener('lostpointercapture',event=>{
+    if (stick.id === event.pointerId) resetStick();
+  });
+
   function touchHold(button, start, stop) {
+    let owner = null;
     button.addEventListener('pointerdown', event => {
+      if (owner !== null || screen !== 'play') return;
       event.preventDefault();
-      button.setPointerCapture(event.pointerId);
-      start();
+      owner = event.pointerId;
+      button.setPointerCapture(owner);
+      start(event);
     });
-    button.addEventListener('lostpointercapture', stop);
+    button.addEventListener('lostpointercapture', event=>{
+      if (owner !== event.pointerId) return;
+      owner = null;
+      release(event);
+      stop();
+    });
   }
-  for (const button of document.querySelectorAll('[data-key]')) {
-    touchHold(button, () => keys.add(button.dataset.key), () => keys.delete(button.dataset.key));
-  }
-  touchHold(ui['touch-dig'], startDigging, () => { digging = false; });
+  touchHold(ui['touch-jump'], () => keys.add('Space'), () => keys.delete('Space'));
+  touchHold(ui['touch-dig'], event => {
+    if (!mouseDrag) mouseDrag = {id:event.pointerId,x:event.clientX,y:event.clientY};
+    startDigging();
+  }, () => { digging = false; });
   ui['touch-station'].addEventListener('click', openStation);
   ui['touch-lamp'].addEventListener('click', installLamp);
   touchHold(ui['touch-jetpack'], () => keys.add('Jetpack'), () => keys.delete('Jetpack'));

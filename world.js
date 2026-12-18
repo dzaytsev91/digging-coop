@@ -8,7 +8,9 @@ function makeWorld(container, seed) {
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const pixelBudget = mobile ? 900_000 : 2_050_000;
+  const renderer = new T.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' });
   let resolutionScale = 1;
   let slowFrames = 0, fastFrames = 0;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -22,8 +24,8 @@ function makeWorld(container, seed) {
     const { clientWidth: width, clientHeight: height } = container;
     camera.aspect = width / Math.max(1, height);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35,
-      Math.sqrt(2_050_000 / Math.max(1,width*height))) * resolutionScale);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.15 : 1.35,
+      Math.sqrt(pixelBudget / Math.max(1,width*height))) * resolutionScale);
     renderer.setSize(width, height);
   };
   window.addEventListener('resize', resize);
@@ -226,7 +228,7 @@ function makeWorld(container, seed) {
   const skyLight = new T.DirectionalLight(sunlightColor, 0);
   skyLight.target.position.set(0, -55, 0);
   skyLight.castShadow = true;
-  skyLight.shadow.mapSize.set(2048, 2048);
+  skyLight.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
   skyLight.shadow.bias = -0.00015;
   skyLight.shadow.normalBias = 0.045;
   Object.assign(skyLight.shadow.camera, { left: -30, right: 30, near: 1, far: 182 });
@@ -960,6 +962,12 @@ function makeWorld(container, seed) {
     heldTool.position.x += sway * 0.015 * (1 - drive);
     heldTool.position.lerp(strikingGrip, returnStroke);
     heldTool.position.y += lift * 0.12;
+    if (mobile) {
+      const narrow = Math.min(1,camera.aspect / .95);
+      heldTool.scale.setScalar(.68 + .32*narrow);
+      heldTool.position.x *= narrow;
+      heldTool.position.y -= .12*(1-narrow);
+    }
     const pitch = T.MathUtils.lerp(-0.56 + 0.31 * brace, -1.80, drive);
     heldTool.rotation.set(T.MathUtils.lerp(pitch, -1.80, returnStroke) + 0.22 * lift, -0.11, 0.11);
   }
