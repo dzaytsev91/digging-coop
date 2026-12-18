@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.76">
+  <meta name="game-release" content="7.77">
   <meta name="coop-socket" content="">
   <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.74">
+  <link rel="stylesheet" href="style.css?v=7.77">
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="lava.js?v=7.71"></script>
   <script defer src="terrain.js?v=7.76"></script>
@@ -18,7 +18,7 @@
   <script defer src="effects.js?v=7.75"></script>
   <script defer src="world.js?v=7.75"></script>
   <script defer src="coop.js?v=7.62"></script>
-  <script defer src="game.js?v=7.76"></script>
+  <script defer src="game.js?v=7.77"></script>
 </head>
 <body>
   <main id="game">
@@ -54,6 +54,15 @@
         <span id="blast-payment"></span>
       </aside>
       <div id="lava-warning" role="alert" hidden></div>
+      <aside id="lava-tip" role="status" hidden>
+        <svg viewBox="0 0 36 32" aria-hidden="true">
+          <path fill="#8ad2e9" d="M1 11 9 2h18l8 9-17 19Z"/>
+          <path fill="#d9f6ff" d="m1 11 8-9 3 9 6-9 6 9 3-9 8 9Z"/>
+          <path fill="#4894b5" d="M1 11h11l6 19Zm23 0h11L18 30Z"/>
+          <path fill="#fff" d="m12 11 6-9 6 9Z"/>
+        </svg>
+        <div><strong>Алмазы в лаве</strong><small>Шанс 10%</small><p id="lava-tip-text"></p></div>
+      </aside>
       <div id="throw-timer" hidden></div>
       <div id="discovery" role="status" hidden>
         <small>Новый минерал</small>

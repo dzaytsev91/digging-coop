@@ -423,6 +423,7 @@
     ui.hud.hidden = next !== 'play';
     for (const overlay of ['intro', 'pause', 'evacuation', 'shop', 'inventory', 'ending', 'chat']) ui[overlay].hidden = overlay !== next;
     if (next !== 'play') {
+      lavaTipFrame = 0;
       lockAcquired = false;
       if (document.pointerLockElement === ui.view) document.exitPointerLock();
     }
@@ -1046,16 +1047,51 @@
     return signal?.strength ?? 0;
   }
 
+  // Only a nearby live flow starts the lesson. Pause its reading time during danger or menus.
+  let lavaTipPending = false, lavaTipSeen = false, lavaTipLeft = 0, lavaTipFrame = 0;
+  function updateLavaTip(nearby, hot) {
+    if (lavaTipSeen && !lavaTipLeft) return;
+    if (nearby && screen === 'play' && !document.hidden) lavaTipPending = true;
+    if (!lavaTipPending) return;
+    const tip = ui['lava-tip'];
+    const busy = touch && innerHeight >= innerWidth &&
+      (!ui['chat-preview'].hidden || performance.now() < noticeUntil || !ui['update-banner'].hidden);
+    if (hot || busy || screen !== 'play' || document.hidden || !ui.discovery.hidden || !ui['blast-report'].hidden) {
+      tip.hidden = true;
+      lavaTipFrame = 0;
+      return;
+    }
+    if (!lavaTipSeen) {
+      lavaTipSeen = true;
+      const key = 'depth-signal-lava-tip:' + (coopPlayer ?? 'solo');
+      try {
+        if (localStorage.getItem(key)) return;
+        localStorage.setItem(key,'1');
+      } catch { /* Keep the in-memory flag when storage is disabled. */ }
+      lavaTipLeft = 9000;
+    }
+    if (tip.hidden) {
+      ui['lava-tip-text'].textContent = state.chisel
+        ? 'Расколи застывшую лаву зубилом. Динамит уничтожит алмаз.'
+        : 'Купи в магазине молоток и зубило за ' + rules.chiselPrice + ' ₽ и расколи застывшую лаву.';
+    }
+    const now = performance.now();
+    if (lavaTipFrame) lavaTipLeft = Math.max(0,lavaTipLeft - (now-lavaTipFrame));
+    lavaTipFrame = now;
+    tip.hidden = !lavaTipLeft;
+    if (lavaTipLeft < 450) tip.style.opacity = lavaTipLeft / 450;
+  }
+
   function updateLava() {
     const t = state.terrain, now = Date.now()-serverOffset;
     const warning = ui['lava-warning'];
     const hot = t.lava.active.size && t.lava.contact(player,now,1.55);
     const dead = rules.lavaExposure(heat,hot,now);
+    let left = 0;
     if (dead && !Coop.room) {
       rules.lavaDeath(state);
       showBlast({lava:true,hazardId:-now});
     } else {
-      let left = 0;
       for (const f of t.lava.active.values()) {
         if (hot || Math.hypot(player.x-f.x,player.y-f.y,player.z-f.z)<5 ||
             f.cells.some(p=>Math.hypot(player.x-p.x,player.y-p.y,player.z-p.z)<4))
@@ -1069,6 +1105,7 @@
         if (warning.textContent !== message) warning.textContent = message;
       }
     }
+    updateLavaTip(left > 0,hot);
     if (!Coop.room) for (const cut of t.coolLava(now)) {
       world.updateGround(t,Soil.bounds(cut,.22));
       save();

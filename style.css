@@ -375,3 +375,33 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
   .depth { padding-inline: 5px; }
   .depth b { font-size: 13px; }
 }
+
+#lava-tip {
+  position: absolute; top: 10%; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 13px; width: min(374px, 92vw);
+  background: var(--surface); border: 1px solid #8ad2e966; border-radius: 12px;
+  padding: 12px 16px; box-shadow: 0 5px 22px #0005; pointer-events: none;
+}
+#lava-tip svg { flex: 0 0 34px; width: 34px; }
+#lava-tip small { margin-left: 10px; color: #a4e2f5; font-weight: 650; white-space: nowrap; }
+#lava-tip p { margin-top: 3px; font-size: 14px; line-height: 1.35; }
+@media (pointer: coarse), (max-width: 930px) {
+  #lava-tip { top: calc(var(--top, 8px) + 52px); gap: 9px; padding: 8px 11px; font-size: 14px; }
+  #lava-tip svg { flex-basis: 26px; width: 26px; }
+  #lava-tip p { font-size: 13px; }
+}
+@media (pointer: fine) and (max-width: 1030px) {
+  #lava-tip { top: auto; bottom: 55px; left: max(50%, 450px); max-width: calc(100vw - 300px); }
+}
+@media (pointer: fine) and (max-width: 690px) {
+  #lava-tip { left: 50%; top: 8px; bottom: auto; max-width: 92vw; }
+  #game:has(#lava-tip:not([hidden])) .site { visibility: hidden; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #lava-tip { top: auto; bottom: var(--bottom); width: min(374px, 100vw - 324px); }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 610px) {
+  #lava-tip { font-size: 13px; padding: 6px 9px; }
+  #lava-tip svg { display: none; }
+  #lava-tip p { font-size: 12px; }
+}
