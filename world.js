@@ -355,33 +355,44 @@ function makeWorld(container, seed) {
     return {group,part,finish};
   }
 
-  function plaque(base,title,w,h,y,z) {
+  const signs = [];
+  function updateSigns() {
+    for (const draw of signs) draw();
+  }
+
+  function plaque(base,key,w,h,y,z) {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 192;
     const c = canvas.getContext('2d');
-    c.fillStyle = '#263934';
-    c.fillRect(0,0,1024,192);
-    c.strokeStyle = '#d8a967';
-    c.lineWidth = 5;
-    c.strokeRect(12,12,1000,168);
-    c.fillStyle = '#ffe1a0';
-    c.font = 'bold 113px Georgia, serif';
-    c.textAlign = 'center';
-    c.fillText(title,512,135,800);
-    for (const x of [63,961]) {
-      c.save();
-      c.translate(x,96);
-      c.rotate(Math.PI/4);
-      c.fillRect(-18,-18,36,36);
-      c.restore();
-    }
-    for (let i=0;i<2100;i++) {
-      c.fillStyle = i%2 ? '#f3dbad21' : '#27180942';
-      c.fillRect(noise()*1024,noise()*192,noise()*13,noise()*3);
-    }
     const map = new T.CanvasTexture(canvas);
     map.colorSpace = T.SRGBColorSpace;
+    function draw() {
+      c.fillStyle = '#263934';
+      c.fillRect(0,0,1024,192);
+      c.strokeStyle = '#d8a967';
+      c.lineWidth = 5;
+      c.strokeRect(12,12,1000,168);
+      c.fillStyle = '#ffe1a0';
+      c.font = 'bold 113px Georgia, serif';
+      c.textAlign = 'center';
+      c.direction = document.documentElement.dir;
+      c.fillText(I18n.t(key).toLocaleUpperCase(I18n.locale),512,135,800);
+      for (const x of [63,961]) {
+        c.save();
+        c.translate(x,96);
+        c.rotate(Math.PI/4);
+        c.fillRect(-18,-18,36,36);
+        c.restore();
+      }
+      for (let i=0;i<2100;i++) {
+        c.fillStyle = i%2 ? '#f3dbad21' : '#27180942';
+        c.fillRect(noise()*1024,noise()*192,noise()*13,noise()*3);
+      }
+      map.needsUpdate = true;
+    }
+    signs.push(draw);
+    draw();
     base.part(w+.09,h+.08,.09,0,y,z,oak);
     const face = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}));
     face.position.set(0,y,z+.048);
@@ -423,7 +434,7 @@ function makeWorld(container, seed) {
   cabin(.76,.55,.08,0,1.89,1.95,iron);
   cabin(.66,.44,.05,0,1.89,2.01,0xffcb81,0,glow);
   cabin(.18,.07,.14,.4,1.25,2,brass,0,hardware);
-  plaque(station,'ГЕОСТАНЦИЯ',2.92,.52,3.16,2.41);
+  plaque(station,'station',2.92,.52,3.16,2.41);
   station.finish();
 
   const kiosk = building(Excavation.shop.x,Excavation.shop.z);
@@ -469,7 +480,7 @@ function makeWorld(container, seed) {
   stall(.61,.084,.34,-.53,1.26,.32,oak);
   for (let i=0;i<9;i++) stall(.11,.116,.113,-.77+i%5*.119,1.34,.24+Math.floor(i/5)*.136,
     [0x47635f,0xea9d45,0x94babb][i%3],i*.8,hardware).rotation.x=i;
-  plaque(kiosk,'СНАБЖЕНИЕ',2.34,.4,2.47,1.04);
+  plaque(kiosk,'supplies',2.34,.4,2.47,1.04);
   const shopLamps = [-.84,.84].map(x => {
     stall(.039,.28,.039,x,2.17,.77,iron,0,hardware);
     stall(.23,.054,.21,x,2.08,.77,iron,0,hardware);
@@ -1250,5 +1261,5 @@ function makeWorld(container, seed) {
     projection[9] = y;
   }
 
-  return { camera, render, showLava, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
+  return { camera, render, updateSigns, showLava, showThrows, aimDeposit: terrainMeshes.aim, updateGround, updateDaylight, collectDeposit, isLit, burst, updatePlayers, setLamps, addLamp };
 }

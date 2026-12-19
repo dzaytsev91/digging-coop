@@ -1,13 +1,16 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="loading-language">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.84">
+  <meta name="game-release" content="7.85">
   <meta name="coop-socket" content="">
-  <title>Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.84">
+  <title data-i18n="title">Глубинный сигнал</title>
+  <link rel="stylesheet" href="style.css?v=7.85">
+  <script defer src="i18n.js?v=7.85"></script>
+  <script defer src="locales/en.js?v=7.85"></script>
+  <script defer src="locales/ru.js?v=7.85"></script>
   <script defer src="vendor/three.min.js?v=6"></script>
   <script defer src="lava.js?v=7.71"></script>
   <script defer src="terrain.js?v=7.83"></script>
@@ -16,38 +19,38 @@
   <script defer src="daylight.js?v=7.37"></script>
   <script defer src="field-samples.js?v=7.28"></script>
   <script defer src="effects.js?v=7.75"></script>
-  <script defer src="world.js?v=7.75"></script>
+  <script defer src="world.js?v=7.85"></script>
   <script defer src="coop.js?v=7.62"></script>
-  <script defer src="game.js?v=7.84"></script>
+  <script defer src="game.js?v=7.85"></script>
 </head>
 <body>
   <main id="game">
-    <div id="view" aria-label="Трёхмерная площадка раскопок"></div>
+    <div id="view" data-i18n-label="view" aria-label="Трёхмерная площадка раскопок"></div>
     <div class="vignette"></div>
-    <aside id="update-banner" aria-label="Обновление игры" hidden>
-      <strong role="status">Новая версия <span id="update-version"></span></strong>
-      <button id="update-now">Обновить</button>
-      <button id="update-later" aria-label="Скрыть уведомление об обновлении">×</button>
+    <aside id="update-banner" data-i18n-label="update" aria-label="Обновление игры" hidden>
+      <strong role="status"><span data-i18n="newVersion">Новая версия</span> <span id="update-version"></span></strong>
+      <button id="update-now" data-i18n="refresh">Обновить</button>
+      <button id="update-later" data-i18n-label="dismiss" aria-label="Скрыть уведомление об обновлении">×</button>
     </aside>
     <header class="top">
-      <div class="site"><span class="mark" aria-hidden="true">◈</span><div><strong>ГЛУБИННЫЙ СИГНАЛ</strong><small>Полевой журнал · Геостанция</small></div></div>
+      <div class="site"><span class="mark" aria-hidden="true">◈</span><div><strong data-i18n="title">ГЛУБИННЫЙ СИГНАЛ</strong><small data-i18n="journal">Полевой журнал · Геостанция</small></div></div>
     </header>
 
     <div id="hud" hidden>
       <aside class="mission instrument">
-        <small>ЦЕЛЬ ЭКСПЕДИЦИИ</small>
-        <strong id="objective">Найти сигнальные капсулы</strong>
-        <div id="signals" aria-label="Найденные капсулы"></div>
+        <small data-i18n="objective">ЦЕЛЬ ЭКСПЕДИЦИИ</small>
+        <strong id="objective" data-i18n="find">Найти сигнальные капсулы</strong>
+        <div id="signals" data-i18n-label="found" aria-label="Найденные капсулы"></div>
         <p id="signal"></p>
         <div id="coop-roster" class="coop-roster" hidden>
-          <div class="coop-connection"><span>Пинг</span><b id="coop-ping">—</b></div>
+          <div class="coop-connection"><span data-i18n="ping">Пинг</span><b id="coop-ping">—</b></div>
           <div id="coop-players"></div>
         </div>
       </aside>
 
       <div class="aim" aria-hidden="true"><div class="crosshair"></div><div id="target"></div><div id="cut"><i></i></div></div>
       <aside id="blast-report" role="alert" hidden>
-        <small>ВЗРЫВ · МЕДПУНКТ ГЕОСТАНЦИИ</small>
+        <small data-i18n="clinic">ВЗРЫВ · МЕДПУНКТ ГЕОСТАНЦИИ</small>
         <strong id="blast-title"></strong>
         <p id="blast-story"></p>
         <b id="blast-bill"></b>
@@ -61,97 +64,99 @@
           <path fill="#4894b5" d="M1 11h11l6 19Zm23 0h11L18 30Z"/>
           <path fill="#fff" d="m12 11 6-9 6 9Z"/>
         </svg>
-        <div><strong>В лаве есть алмаз</strong><small>Второй — <span data-bonus-chance></span></small><p id="lava-tip-text"></p></div>
+        <div><strong data-i18n="lavaDiamond">В лаве есть алмаз</strong><small><span data-i18n="second">Шанс второго алмаза</span> · <span data-bonus-chance></span></small><p id="lava-tip-text"></p></div>
       </aside>
       <div id="throw-timer" hidden></div>
       <div id="discovery" role="status" hidden>
-        <small>Новый минерал</small>
+        <small data-i18n="newOre">Новый минерал</small>
         <strong id="discovery-name"></strong>
       </div>
       <div id="notice" role="status"></div>
       <div id="prompt"></div>
       <div class="instrument depth">
         <span class="wallet"><b id="credits">0</b> ₽</span>
-        <span class="depth-value"><b id="depth">0,0</b> м</span>
+        <span class="depth-value"><b id="depth">0,0</b> <span data-i18n="meters">м</span></span>
         <small id="stratum"></small><small id="record"></small>
-        <small id="field-clock" aria-label="Время в игре"></small>
+        <small id="field-clock" data-i18n-label="clock" aria-label="Время в игре"></small>
       </div>
       <div class="instrument gear">
-        <aside id="chat-preview" aria-label="Последние сообщения шахты" aria-live="polite" hidden></aside>
-        <div class="meter"><label for="battery">Заряд</label><div class="meter-track"><meter id="battery" min="0"></meter></div><b id="charge-count"></b></div>
-        <div class="meter" id="fuel-meter" hidden><label for="fuel">Ранец</label><div class="meter-track"><meter id="fuel" min="0"></meter></div><b id="fuel-count"></b></div>
+        <aside id="chat-preview" data-i18n-label="recent" aria-label="Последние сообщения шахты" aria-live="polite" hidden></aside>
+        <div class="meter"><label for="battery"><svg class="meter-icon" viewBox="0 0 24 16" aria-hidden="true"><rect x="1" y="2" width="19" height="12" rx="2"/><path d="M23 6v4M5 5v6m4-6v6m4-6v6"/></svg><span data-i18n="charge">Заряд</span></label><div class="meter-track"><meter id="battery" min="0"></meter></div><b id="charge-count"></b></div>
+        <div class="meter" id="fuel-meter" hidden><label for="fuel"><svg class="meter-icon" viewBox="0 0 24 18" aria-hidden="true"><path d="M4 13V6a3 3 0 0 1 6 0v7Zm10 0V6a3 3 0 0 1 6 0v7Zm-4-7h4m-4 5h4M7 15v2m10-2v2"/></svg><span data-i18n="pack">Ранец</span></label><div class="meter-track"><meter id="fuel" min="0"></meter></div><b id="fuel-count"></b></div>
         <div class="supplies">
-          <button class="quiet" id="open-bag" aria-label="Рюкзак"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19V9a7 7 0 0 1 14 0v10q0 2-2 2H7q-2 0-2-2ZM8 20v-6h8v6M10 7h4"/></svg><span>Рюкзак</span> <b id="cargo-count"></b><kbd>Tab</kbd></button>
-          <button class="quiet" id="open-chat" aria-label="Чат" hidden><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-6 4ZM7 9h10M7 12h6"/></svg><span>Чат</span> <b id="chat-count" hidden></b><kbd>Enter</kbd></button>
-          <button class="quiet" id="throw-dynamite" aria-label="Бросить динамит"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 15 14 4l6 6L9 21ZM6 12l6 6m-1-11 6 6m0-6q1-5 5-4"/></svg><span>Динамит</span> <b id="dynamite-count">0</b> <kbd>G</kbd></button>
-          <small>Лампы <b id="lamps-count">0</b></small>
+          <button class="quiet" id="open-bag" data-i18n-label="bag" aria-label="Рюкзак"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19V9a7 7 0 0 1 14 0v10q0 2-2 2H7q-2 0-2-2ZM8 20v-6h8v6M10 7h4"/></svg><span data-i18n="bag">Рюкзак</span> <b id="cargo-count"></b><kbd>Tab</kbd></button>
+          <button class="quiet" id="open-chat" data-i18n-label="chat" aria-label="Чат" hidden><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-6 4ZM7 9h10M7 12h6"/></svg><span data-i18n="chat">Чат</span> <b id="chat-count" hidden></b><kbd>Enter</kbd></button>
+          <button class="quiet" id="throw-dynamite" data-i18n-label="throw" aria-label="Бросить динамит"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 15 14 4l6 6L9 21ZM6 12l6 6m-1-11 6 6m0-6q1-5 5-4"/></svg><span data-i18n="dynamite">Динамит</span> <b id="dynamite-count">0</b> <kbd>G</kbd></button>
+          <small><span data-i18n="lamps">Лампы</span> <b id="lamps-count">0</b></small>
         </div>
       </div>
-      <div class="help"><span><kbd>WASD</kbd> ходить</span><span><kbd>ЛКМ</kbd> копать</span><span><kbd>Space</kbd> прыгать</span><span><kbd>Shift</kbd> ранец</span><span><kbd>E</kbd> магазин</span><span><kbd>L</kbd> лампа</span><span><kbd>Esc</kbd> пауза</span></div>
+      <div class="help"><span><kbd>WASD</kbd> <span data-i18n="walk">ходить</span></span><span><kbd data-i18n="lmb">ЛКМ</kbd> <span data-i18n="dig">копать</span></span><span><kbd>Space</kbd> <span data-i18n="jump">прыгать</span></span><span><kbd>Shift</kbd> <span data-i18n="pack">ранец</span></span><span><kbd>E</kbd> <span data-i18n="shop">магазин</span></span><span><kbd>L</kbd> <span data-i18n="lamp">лампа</span></span><span><kbd>Esc</kbd> <span data-i18n="pause">пауза</span></span></div>
 
       <div id="touch-controls" class="touch">
-        <div id="stick" role="group" aria-label="Джойстик движения"><i></i></div>
-        <button id="touch-pause" aria-label="Пауза">Ⅱ</button>
-        <button id="touch-station">Магазин</button>
-        <button id="touch-lamp" aria-label="Установить лампу"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 7V5a4 4 0 0 1 8 0v2M5 8h14M7 8v11m10-11v11M5 20h14m-7-8v4"/></svg><b id="lamp-stock"></b></button>
+        <div id="stick" role="group" data-i18n-label="stick" aria-label="Джойстик движения"><i></i></div>
+        <button id="touch-pause" data-i18n-label="pause" aria-label="Пауза">Ⅱ</button>
+        <button id="touch-station" data-i18n="shop">Магазин</button>
+        <button id="touch-lamp" data-i18n-label="place" aria-label="Установить лампу"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 7V5a4 4 0 0 1 8 0v2M5 8h14M7 8v11m10-11v11M5 20h14m-7-8v4"/></svg><b id="lamp-stock"></b></button>
         <div class="touch-actions">
-          <button id="touch-jetpack" aria-label="Реактивный ранец"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 15V8l3-6 3 6v7ZM9 10l-4 4v3l4-2m6-5 4 4v3l-4-2m-5 3v2m2-2v4m2-4v2"/></svg></button>
-          <button id="touch-jump" data-key="Space" aria-label="Прыжок"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l8-8 8 8M12 5v12M5 21h14"/></svg></button>
-          <button id="touch-dig" aria-label="Копать"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 3l4 4-2 2a3 3 0 0 1-4-4ZM15 9l-6 6M6 12l6 6-4 3H3v-5Z"/></svg>Копать</button>
+          <button id="touch-jetpack" data-i18n-label="jetpack" aria-label="Реактивный ранец"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 15V8l3-6 3 6v7ZM9 10l-4 4v3l4-2m6-5 4 4v3l-4-2m-5 3v2m2-2v4m2-4v2"/></svg></button>
+          <button id="touch-jump" data-key="Space" data-i18n-label="jump" aria-label="Прыжок"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l8-8 8 8M12 5v12M5 21h14"/></svg></button>
+          <button id="touch-dig" data-i18n-label="dig" aria-label="Копать"><svg class="mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 3l4 4-2 2a3 3 0 0 1-4-4ZM15 9l-6 6M6 12l6 6-4 3H3v-5Z"/></svg><span data-i18n="dig">Копать</span></button>
         </div>
       </div>
     </div>
 
     <section id="intro" class="overlay intro" aria-labelledby="title">
       <div class="panel intro-panel">
-        <span class="eyebrow"><span class="status-light"></span> ПОЛЕВАЯ ЭКСПЕДИЦИЯ</span>
-        <h1 id="title">Глубинный <br>сигнал<span>.</span></h1>
-        <p>Под заброшенной геостанцией всё ещё работают три маяка. Спускайся за капсулами, продавай руду, улучшай лопату и освещай шахту купленными лампами.</p>
+        <span class="eyebrow"><span class="status-light"></span> <span data-i18n="expedition">ПОЛЕВАЯ ЭКСПЕДИЦИЯ</span></span>
+        <h1 id="title"><span data-i18n="title">Глубинный сигнал</span><em>.</em></h1>
+        <p data-i18n="intro">Под заброшенной геостанцией всё ещё работают три маяка. Спускайся за капсулами, продавай руду, улучшай лопату и освещай шахту купленными лампами.</p>
         <label id="nickname-field" for="nickname" hidden>
-          <span>Ник в общей шахте</span>
-          <input id="nickname" name="nickname" type="text" maxlength="24" autocomplete="nickname" placeholder="Например, Шахтёр">
+          <span data-i18n="nickname">Ник в общей шахте</span>
+          <input id="nickname" dir="auto" name="nickname" type="text" maxlength="24" autocomplete="nickname" data-i18n-placeholder="example" placeholder="Например, Шахтёр">
         </label>
         <div class="intro-actions">
-          <button id="play" class="primary">Начать раскопки</button>
-          <button id="create-room" class="secondary" hidden>Создать общую шахту</button>
-          <button id="copy-invite" class="secondary" hidden>Скопировать приглашение</button>
+          <button id="play" class="primary" data-i18n="play">Начать раскопки</button>
+          <button id="create-room" class="secondary" hidden data-i18n="create">Создать общую шахту</button>
+          <button id="copy-invite" class="secondary" hidden data-i18n="invite">Скопировать приглашение</button>
         </div>
         <details id="room-history" class="room-history" hidden>
-          <summary>Мои шахты</summary>
+          <summary data-i18n="history">Мои шахты</summary>
           <div id="room-history-list"></div>
         </details>
         <p id="coop-status" class="coop-status" role="status" hidden></p>
-        <div class="intro-controls"><span class="desktop-instruction">WASD · мышь · ЛКМ</span><span class="mobile-instruction">Слева — движение, справа — обзор. Удерживай «Копать» и веди пальцем для прицеливания.</span></div>
+        <label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+        <div class="intro-controls"><span class="desktop-instruction" data-i18n="controls">WASD · мышь · ЛКМ</span><span class="mobile-instruction" data-i18n="touch">Слева — движение, справа — обзор. Удерживай «Копать» и веди пальцем для прицеливания.</span></div>
       </div>
     </section>
 
     <section id="pause" class="overlay centered" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
       <div class="panel compact">
-        <h2 id="pause-title">Пауза</h2>
-        <p>Прогресс раскопок сохраняется в этом браузере.</p>
-        <button id="resume" class="primary">Продолжить</button>
-        <button id="results" class="secondary" hidden>Итоги экспедиции</button>
-        <button class="quiet" id="sound" aria-pressed="false">Звук включён</button>
-        <button id="rescue" class="secondary danger">Аварийный выход</button>
-        <button id="pause-invite" class="secondary room-button" hidden>Скопировать приглашение</button>
-        <a id="exit-room" class="secondary room-button" href="./" hidden>К списку шахт</a>
+        <h2 id="pause-title" data-i18n="pause">Пауза</h2>
+        <p data-i18n="saved">Прогресс раскопок сохраняется в этом браузере.</p>
+        <button id="resume" class="primary" data-i18n="resume">Продолжить</button>
+        <button id="results" class="secondary" hidden data-i18n="results">Итоги экспедиции</button>
+        <button class="quiet" id="sound" aria-pressed="false" data-i18n="soundOn">Звук включён</button>
+        <label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+        <button id="rescue" class="secondary danger" data-i18n="rescue">Аварийный выход</button>
+        <button id="pause-invite" class="secondary room-button" hidden data-i18n="invite">Скопировать приглашение</button>
+        <a id="exit-room" class="secondary room-button" href="./" hidden data-i18n="exit">К списку шахт</a>
         <p id="pause-link" class="coop-status" role="status" hidden></p>
-        <button id="reset" class="secondary">Начать заново</button>
+        <button id="reset" class="secondary" data-i18n="reset">Начать заново</button>
         <div id="reset-confirm" hidden>
-          <p>Удалить раскопки, находки и улучшения?</p>
-          <button id="reset-yes" class="secondary danger">Удалить прогресс</button>
-          <button id="reset-no" class="secondary">Отмена</button>
+          <p data-i18n="confirmReset">Удалить раскопки, находки и улучшения?</p>
+          <button id="reset-yes" class="secondary danger" data-i18n="erase">Удалить прогресс</button>
+          <button id="reset-no" class="secondary" data-i18n="cancel">Отмена</button>
         </div>
       </div>
     </section>
 
     <section id="evacuation" class="overlay centered" role="dialog" aria-modal="true" aria-labelledby="evacuation-title" aria-describedby="evacuation-cost" hidden>
       <div class="panel compact">
-        <h2 id="evacuation-title">На поверхность?</h2>
-        <p id="evacuation-cost">Ты потеряешь все минералы и сокровища из рюкзака, а также весь заряд лопаты. Деньги и улучшения сохранятся.</p>
+        <h2 id="evacuation-title" data-i18n="surface">На поверхность?</h2>
+        <p id="evacuation-cost" data-i18n="cost">Ты потеряешь все минералы и сокровища из рюкзака, а также весь заряд лопаты. Деньги и улучшения сохранятся.</p>
         <div class="intro-actions">
-          <button id="rescue-cancel" class="primary">Отмена</button>
-          <button id="rescue-confirm" class="secondary danger">Выбраться с потерями</button>
+          <button id="rescue-cancel" class="primary" data-i18n="cancel">Отмена</button>
+          <button id="rescue-confirm" class="secondary danger" data-i18n="accept">Выбраться с потерями</button>
         </div>
         <p id="rescue-status" role="status" hidden></p>
       </div>
@@ -159,45 +164,45 @@
 
     <section id="shop" class="overlay shop-overlay" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
       <div class="panel shop-panel">
-        <div class="panel-head"><div><span class="eyebrow">ГЕОСТАНЦИЯ</span><h2 id="shop-title">Магазин</h2></div><button id="close-shop" class="quiet" aria-label="Закрыть магазин">✕</button></div>
+        <div class="panel-head"><div><span class="eyebrow" data-i18n="station">ГЕОСТАНЦИЯ</span><h2 id="shop-title" data-i18n="shop">Магазин</h2></div><button id="close-shop" class="quiet" data-i18n-label="closeShop" aria-label="Закрыть магазин">✕</button></div>
         <div class="shop-wallet"><b id="shop-credits"></b> ₽ <small id="shop-debt" hidden></small><small id="shop-status" role="status" hidden></small></div>
-        <div class="samples"><div><small>ОБРАЗЦЫ</small><div id="samples"></div></div><button id="sell" class="primary"></button></div>
+        <div class="samples"><div><small data-i18n="samples">ОБРАЗЦЫ</small><div id="samples"></div></div><button id="sell" class="primary"></button></div>
         <div class="samples treasure-trade" id="treasure-trade" hidden>
-          <div><small>НАХОДКИ</small><div id="treasure-samples"></div></div>
+          <div><small data-i18n="finds">НАХОДКИ</small><div id="treasure-samples"></div></div>
           <button id="sell-treasures" class="primary"></button>
         </div>
-        <div class="upgrade"><div><strong>Перезарядка аккумулятора</strong><small id="shop-charge"></small></div>
-          <button id="recharge" aria-label="Перезарядить аккумулятор" class="secondary"></button></div>
-        <div class="upgrade"><div><strong>Динамит · с собой <span id="shop-dynamite">0</span></strong>
-          <small><span class="desktop-instruction">G · бросить. </span>Через 3 с разрушает скалу и руду в радиусе 1,5 м.</small></div>
-          <button id="buy-dynamite" class="secondary" aria-label="Купить динамит за 50 ₽">Купить за 50 ₽</button></div>
-        <div class="upgrade"><div><strong>Молоток и зубило</strong>
-          <small>Автоматически дробят скалу и остывшую лаву без заряда. В каждом потоке есть алмаз, а с шансом <span data-bonus-chance></span> — два. Динамит уничтожает алмазы.</small></div>
+        <div class="upgrade"><div><strong data-i18n="recharge">Перезарядка аккумулятора</strong><small id="shop-charge"></small></div>
+          <button id="recharge" data-i18n-label="recharge" aria-label="Перезарядить аккумулятор" class="secondary"></button></div>
+        <div class="upgrade"><div><strong><span data-i18n="dynamite">Динамит</span> · <span data-i18n="stock">с собой</span> <span id="shop-dynamite">0</span></strong>
+          <small><span class="desktop-instruction"><span data-i18n="throwHint">G · бросить.</span> </span><span data-i18n="blastHint">Через 3 с разрушает скалу и руду в радиусе 1,5 м.</span></small></div>
+          <button id="buy-dynamite" class="secondary" data-i18n-label="buyDynamite" aria-label="Купить динамит за 50 ₽" data-i18n="buy">Купить за 50 ₽</button></div>
+        <div class="upgrade"><div><strong data-i18n="tools">Молоток и зубило</strong>
+          <small data-i18n="toolsHint"></small></div>
           <button id="buy-chisel" class="secondary"></button></div>
-        <h3 class="shop-subtitle">Улучшения</h3>
+        <h3 class="shop-subtitle" data-i18n="upgrades">Улучшения</h3>
         <div id="upgrades"></div>
-        <div class="upgrade"><div><strong>Лампа · с собой <span id="shop-lamps">0</span></strong>
-          <small>Установи на стенку или дно шахты<span class="desktop-instruction"> клавишей L</span>.</small></div>
-          <button id="buy-lamp" class="secondary" aria-label="Купить лампу"></button></div>
+        <div class="upgrade"><div><strong><span data-i18n="lamp">Лампа</span> · <span data-i18n="stock">с собой</span> <span id="shop-lamps">0</span></strong>
+          <small><span class="desktop-instruction">L · </span><span data-i18n="mount">Установи на стенку или дно шахты.</span></small></div>
+          <button id="buy-lamp" class="secondary" data-i18n-label="buyLamp" aria-label="Купить лампу"></button></div>
       </div>
     </section>
 
     <section id="chat" aria-labelledby="chat-title" hidden>
       <header class="panel-head">
-        <strong id="chat-title">Чат шахты</strong>
-        <button id="close-chat" type="button" class="quiet" aria-label="Закрыть чат">✕</button>
+        <strong id="chat-title" data-i18n="mineChat">Чат шахты</strong>
+        <button id="close-chat" type="button" class="quiet" data-i18n-label="closeChat" aria-label="Закрыть чат">✕</button>
       </header>
-      <small id="chat-retention">Последние 50 сообщений видны всем участникам шахты.</small>
-      <div id="chat-log" role="log" aria-label="Сообщения шахты"></div>
+      <small id="chat-retention" data-i18n="retention">Последние 50 сообщений видны всем участникам шахты.</small>
+      <div id="chat-log" role="log" data-i18n-label="messages" aria-label="Сообщения шахты"></div>
       <div id="chat-status" role="status" hidden></div>
       <form id="chat-form" autocomplete="off">
-        <input id="chat-input" maxlength="240" aria-label="Сообщение" placeholder="Написать в чат…" enterkeyhint="send">
-        <button id="chat-send" class="primary" type="submit">Отправить</button>
+        <input id="chat-input" dir="auto" maxlength="240" data-i18n-label="message" aria-label="Сообщение" data-i18n-placeholder="write" placeholder="Написать в чат…" enterkeyhint="send">
+        <button id="chat-send" class="primary" type="submit" data-i18n="send">Отправить</button>
       </form>
     </section>
     <section id="inventory" class="overlay bag-overlay" role="dialog" aria-modal="true" aria-labelledby="inventory-title" hidden>
       <div class="panel compact">
-        <div class="panel-head"><h2 id="inventory-title">Рюкзак</h2><button id="close-bag" class="quiet" aria-label="Закрыть рюкзак">✕</button></div>
+        <div class="panel-head"><h2 id="inventory-title" data-i18n="bag">Рюкзак</h2><button id="close-bag" class="quiet" data-i18n-label="closeBag" aria-label="Закрыть рюкзак">✕</button></div>
         <p id="inventory-summary"></p>
         <div id="inventory-items"></div>
       </div>
@@ -205,18 +210,18 @@
 
     <section id="ending" class="overlay centered" role="dialog" aria-modal="true" aria-labelledby="ending-title" hidden>
       <div class="panel victory">
-        <div class="eyebrow"><span aria-hidden="true">● ● ●</span> &nbsp; КАПСУЛЫ 3 / 3</div>
-        <h2 id="ending-title">Победа!</h2>
-        <p>Все три капсулы найдены. Миссия выполнена, но ты можешь копать дальше.</p>
+        <div class="eyebrow"><span aria-hidden="true">● ● ●</span> &nbsp; <b data-i18n="capsules">КАПСУЛЫ</b> 3 / 3</div>
+        <h2 id="ending-title" data-i18n="win">Победа!</h2>
+        <p data-i18n="won">Все три капсулы найдены. Миссия выполнена, но ты можешь копать дальше.</p>
         <dl id="ending-stats">
-          <div><dt>Твоя максимальная глубина</dt><dd id="result-depth"></dd></div>
-          <div id="result-discoveries" hidden><dt>Открыто видов минералов</dt><dd></dd></div>
-          <div id="result-total" hidden><dt>Всего копков в шахте</dt><dd></dd></div>
-          <div><dt>Твои копки</dt><dd id="result-digs"></dd></div>
-          <div><dt>Добыто минералов</dt><dd id="result-ores"></dd></div>
+          <div><dt data-i18n="maxDepth">Твоя максимальная глубина</dt><dd id="result-depth"></dd></div>
+          <div id="result-discoveries" hidden><dt data-i18n="types">Открыто видов минералов</dt><dd></dd></div>
+          <div id="result-total" hidden><dt data-i18n="total">Всего копков в шахте</dt><dd></dd></div>
+          <div><dt data-i18n="digs">Твои копки</dt><dd id="result-digs"></dd></div>
+          <div><dt data-i18n="mined">Добыто минералов</dt><dd id="result-ores"></dd></div>
         </dl>
-        <small id="result-note" hidden>Личные копки и добычу считаем с версии 7.84.</small>
-        <button id="continue" class="primary">Продолжить раскопки</button>
+        <small id="result-note" hidden data-i18n="note">Личные копки и добычу считаем с версии 7.84.</small>
+        <button id="continue" class="primary" data-i18n="continue">Продолжить раскопки</button>
       </div>
     </section>
   </main>

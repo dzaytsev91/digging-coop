@@ -1,15 +1,18 @@
 'use strict';
 
-(() => {
+(async () => {
   const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
   const rules = Excavation;
-  for (const label of document.querySelectorAll('[data-bonus-chance]')) {
-    label.textContent = Math.round(Soil.bonusDiamondChance * 100) + '%';
-  }
-  const formatDepth = new Intl.NumberFormat('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const {t} = I18n;
+  const chance = Math.round(Soil.bonusDiamondChance * 100) + '%';
+  await I18n.start({chance,price:rules.dynamitePrice}, languageChanged);
+  for (const label of document.querySelectorAll('[data-bonus-chance]')) label.textContent = chance;
+  const depthFormatter = () => new Intl.NumberFormat(I18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  let formatDepth = depthFormatter();
+  const capsuleName = index => t(['echo','tide','beacon'][index]);
+  const upgradeUnits = {jetpack:'velocity',speed:'interval',radius:'meters',battery:'units',bag:'slots'};
   const keys = new Set();
   const touch = matchMedia('(pointer: coarse)').matches;
-  const dynamiteHint = 'нужны зубило или динамит';
   const stick = {id:null, x:0, y:0};
   if (touch) {
     const journal = document.querySelector('.mission');
@@ -23,8 +26,9 @@
     world = makeWorld(ui.view, state.seed);
   } catch (error) {
     ui.play.disabled = true;
-    document.querySelector('.intro-panel p').textContent =
-      'Для запуска игры включи аппаратное ускорение браузера и перезагрузи страницу.';
+    const warning = document.querySelector('.intro-panel p');
+    warning.dataset.i18n = 'hardware';
+    warning.textContent = t('hardware');
     console.error(error);
     return;
   }
@@ -62,7 +66,7 @@
     ui.discovery.hidden = !ore;
     if (!ore) return;
     ui.discovery.style.setProperty('--ore',ore.color);
-    ui['discovery-name'].textContent = ore.name;
+    ui['discovery-name'].textContent = t(ore.key);
     ui.discovery.animate([{opacity:0,translate:'0 -8px'},{opacity:1,translate:'0 0',offset:.09},
       {opacity:1,offset:.83},{opacity:0}],{duration:3500});
     discoveryUntil = now + 3500;
@@ -85,6 +89,7 @@
   let coopPlayer = null;
   let coopName = '';
   let rosterText = '';
+  let lastPlayers = [], lastPing = null;
   let coopOnline = false;
   let rescuePending = false;
   let enteringRoom = false;
@@ -100,7 +105,7 @@
   const heat = {};
   const pendingShopButtons = new Set();
 
-  if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = 'Продолжить раскопки';
+  if (state.terrain.cuts.length || state.terrain.collected.size || state.position) ui.play.textContent = t('continue');
   ui.cut.hidden = true;
 
   function load() {
@@ -154,10 +159,11 @@
   }
 
   function roomPlayers(players) {
+    lastPlayers = players;
     const others = players.filter(other => other.id !== coopPlayer);
     world.updatePlayers(others);
     ui['coop-roster'].hidden = !Coop.room;
-    const display = others.map(other => [other.name, formatDepth.format(Math.max(0,-other.y)) + ' м']);
+    const display = others.map(other => [other.name, formatDepth.format(Math.max(0,-other.y)) + ' ' + t('meters')]);
     const signature = JSON.stringify(display);
     if (signature === rosterText) return;
     rosterText = signature;
@@ -171,11 +177,12 @@
       return row;
     });
     ui['coop-players'].replaceChildren(...entries);
-    if (!entries.length) ui['coop-players'].textContent = 'Других игроков пока нет';
+    if (!entries.length) ui['coop-players'].textContent = t('alone');
   }
 
   function roomPing(ping) {
-    ui['coop-ping'].textContent = ping === null ? '—' : ping + ' мс';
+    lastPing = ping;
+    ui['coop-ping'].textContent = ping === null ? '—' : ping + ' ' + t('ms');
     ui['coop-ping'].dataset.quality = ping > 180 ? 'slow' : '';
   }
 
@@ -242,7 +249,7 @@
         Object.assign(player,reconnectAnchor);
         Object.assign(lastClear,player);
       }
-      if (hadPrediction && rejectedDigs) notify('Часть ударов не подтвердилась · шахта обновлена');
+      if (hadPrediction && rejectedDigs) notify(t('rejected'));
     }
     state.flights = (snapshot.flights ?? []).map(item => ({...item,started:item.started+offset}));
     accountFromRoom(account);
@@ -287,11 +294,12 @@
   }
 
   function roomConnection(online, reason) {
+    reason = I18n.error(reason);
     const wasOnline = coopOnline;
     coopOnline = online;
     ui['chat-send'].disabled = !online;
     ui['chat-status'].hidden = online;
-    if (!online) ui['chat-status'].textContent = reason || 'Нет связи. Черновик сохранён.';
+    if (!online) ui['chat-status'].textContent = reason || t('draft');
     if (screen === 'evacuation') drawRescue();
     if (!online && wasOnline && !reason) {
       reconnectAnchor = {...player};
@@ -303,7 +311,7 @@
         roomPlayers([]);
         roomPing(null);
         ui.resume.disabled = true;
-        if (screen === 'play') notify('Связь прервалась · ждём переподключения');
+        if (screen === 'play') notify(t('lost'));
       },5000);
     }
     if (online || reason) {
@@ -320,8 +328,8 @@
     ui.play.disabled = !online && enteringRoom;
     ui.nickname.disabled = enteringRoom || online;
     ui.resume.disabled = !online && !canDig();
-    ui['coop-status'].textContent = online ? 'Общая шахта · ' + coopName :
-      (reason ?? 'Восстанавливаем связь с комнатой…');
+    ui['coop-status'].textContent = online ? t('shared') + ' · ' + coopName :
+      (reason ?? t('reconnecting'));
     // The reconnect snapshot has already restored both inventories.
     if (screen === 'shop') drawShop();
     if (online && enteringRoom) {
@@ -345,7 +353,7 @@
     enteringRoom = true;
     ui.play.disabled = true;
     ui.nickname.disabled = true;
-    ui['coop-status'].textContent = 'Подключаемся к общей шахте…';
+    ui['coop-status'].textContent = t('joining');
     initAudio();
     Coop.connect(nickname,roomSnapshot,roomChange,roomPlayers,roomConnection,roomPing,receiveChat,roomAccount);
   }
@@ -360,7 +368,7 @@
       }
       return result;
     } catch (error) {
-      notify(error.message);
+      notify(I18n.error(error.message));
       return null;
     }
   }
@@ -373,7 +381,7 @@
     }
     const result = await roomAction(type,extra);
     if (result?.status === 'ok' && extra?.item === 'jetpack') state.fuel = rules.jetpackStats(state).seconds;
-    if (result?.status === 'shop') notify('Подойди к стойке «Снабжение»');
+    if (result?.status === 'shop') notify(t('approach'));
     if (result?.status === 'ok') playTradeSound(type);
     return result?.status === 'ok';
   }
@@ -469,7 +477,7 @@
 
   function openStation() {
     if (!stationInReach()) {
-      notify('Подойди к стойке «Снабжение» рядом с раскопками');
+      notify(t('approach'));
       return;
     }
     drawShop();
@@ -492,19 +500,20 @@
 
   function openBag() {
     ui['inventory-summary'].textContent = rules.cargoCount(state) + ' / ' + rules.capacity(state, 'bag') +
-      ' мест · Лампы: ' + state.lamps + ' · Динамит: ' + state.dynamite + (state.chisel ? ' · Молоток и зубило' : '');
+      ' ' + t('slots') + ' · ' + t('lamps') + ' ' + state.lamps + ' · ' + t('dynamite') + ' ' + state.dynamite +
+      (state.chisel ? ' · ' + t('tools') : '');
     ui['inventory-items'].replaceChildren(...[...cargoItems(), ...valuableItems()].map(({ore, amount}) => {
       const row = document.createElement('div');
       row.className = 'inventory-entry';
       const name = document.createElement('span');
-      name.textContent = ore.name;
+      name.textContent = t(ore.key);
       name.style.color = ore.color;
       const count = document.createElement('b');
       count.textContent = '× ' + amount;
       row.append(name, count);
       return row;
     }));
-    if (!ui['inventory-items'].children.length) ui['inventory-items'].textContent = 'Образцов пока нет';
+    if (!ui['inventory-items'].children.length) ui['inventory-items'].textContent = t('emptyBag');
     show('inventory');
   }
 
@@ -515,36 +524,36 @@
     const value = rules.cargoValue(state);
     ui['shop-credits'].textContent = state.credits;
     ui['shop-debt'].hidden = !state.debt;
-    ui['shop-debt'].textContent = 'Долг · ' + state.debt + ' ₽';
-    ui.sell.textContent = value ? 'Продать за ' + value + ' ₽' : 'Продать образцы';
+    ui['shop-debt'].textContent = t('debt') + ' · ' + state.debt + ' ₽';
+    ui.sell.textContent = value ? t('sell',{price:value}) : t('sellSamples');
     ui.sell.disabled = !value;
     ui.samples.replaceChildren(...cargoItems().map(({ore, amount}) => {
       const sample = document.createElement('span');
       sample.style.color = ore.color;
-      sample.textContent = ore.name + ' × ' + amount;
+      sample.textContent = t(ore.key) + ' × ' + amount;
       return sample;
     }));
-    if (!ui.samples.children.length) ui.samples.textContent = 'Рудных образцов нет';
+    if (!ui.samples.children.length) ui.samples.textContent = t('noOre');
     const valuable = rules.treasureValue(state);
     ui['treasure-trade'].hidden = !valuable;
     ui['sell-treasures'].disabled = !valuable;
-    ui['sell-treasures'].textContent = 'Продать за ' + valuable + ' ₽';
-    ui['sell-treasures'].setAttribute('aria-label', 'Продать находки за ' + valuable + ' ₽');
+    ui['sell-treasures'].textContent = t('sell',{price:valuable});
+    ui['sell-treasures'].setAttribute('aria-label', t('sellFinds',{price:valuable}));
     ui['treasure-samples'].replaceChildren(...valuableItems().map(({ore, amount}) => {
       const label = document.createElement('span');
       label.style.color = ore.color;
-      label.textContent = ore.name + ' × ' + amount;
+      label.textContent = t(ore.key) + ' × ' + amount;
       return label;
     }));
 
     const full = state.charge === rules.capacity(state, 'battery');
     const chargePrice = rules.rechargePrice(state);
     const emergency = state.charge === 0 && state.credits < chargePrice;
-    ui['shop-charge'].textContent = 'Заряд ' + state.charge + '/' + rules.capacity(state, 'battery') +
-      (emergency ? ' · остаток спишется из выручки' : '');
+    ui['shop-charge'].textContent = t('charge') + ' ' + state.charge + '/' + rules.capacity(state, 'battery') +
+      (emergency ? ' · ' + t('deduct') : '');
     ui.recharge.disabled = full || (state.credits < chargePrice && !emergency);
-    ui.recharge.textContent = full ? 'Полный заряд' : emergency ? 'В долг · ' + chargePrice + ' ₽' :
-      'Зарядить за ' + chargePrice + ' ₽';
+    ui.recharge.textContent = full ? t('full') : emergency ? t('credit') + ' · ' + chargePrice + ' ₽' :
+      t('refill',{price:chargePrice});
     ui.upgrades.replaceChildren(...Object.entries(rules.upgrades).map(([item, upgrade]) => {
       const row = document.createElement('div');
       row.className = 'upgrade';
@@ -556,20 +565,21 @@
       const max = upgrade.costs.length;
       const targetLevel = level + 1;
       const price = upgrade.costs[level];
-      name.textContent = upgrade.name + ' · ' + level + '/' + max;
+      name.textContent = t(item) + ' · ' + level + '/' + max;
       button.type = 'button';
       button.className = 'secondary';
-      const range = value => value(level) + (price === undefined ? '' : ' → ' + value(targetLevel));
-      info.textContent = range(n => upgrade.values[n].toLocaleString('ru')) + ' ' + upgrade.unit;
-      if (item === 'battery') info.textContent += ' · Полная зарядка ' + range(n => rules.fullRechargePrice(state,n)) + ' ₽';
+      const arrow = document.documentElement.dir === 'rtl' ? ' ← ' : ' → ';
+      const range = value => value(level) + (price === undefined ? '' : arrow + value(targetLevel));
+      info.textContent = range(n => upgrade.values[n].toLocaleString(I18n.locale)) + ' ' + t(upgradeUnits[item]);
+      if (item === 'battery') info.textContent += ' · ' + t('fullCost') + ' ' + range(n => rules.fullRechargePrice(state,n)) + ' ₽';
       if (item === 'jetpack') {
         const duration = n => (rules.jetpackStats(state,n).seconds / rules.jetpackBurnRate)
-          .toLocaleString('ru', { maximumFractionDigits: 1 });
-        info.textContent += ' · Полёт ' + range(duration) + ' с';
+          .toLocaleString(I18n.locale, { maximumFractionDigits: 1 });
+        info.textContent += ' · ' + t('flight') + ' ' + range(duration) + ' ' + t('sec');
       }
       button.disabled = price === undefined || state.credits < price;
-      button.textContent = price === undefined ? 'Максимум' : price.toLocaleString('ru') + ' ₽';
-      button.setAttribute('aria-label', upgrade.name + (price === undefined ? '' : ', до уровня ' + targetLevel) + ', ' + button.textContent);
+      button.textContent = price === undefined ? t('max') : price.toLocaleString(I18n.locale) + ' ₽';
+      button.setAttribute('aria-label', t(item) + (price === undefined ? '' : ', ' + t('level',{level:targetLevel})) + ', ' + button.textContent);
       button.addEventListener('click', async () => {
         button.disabled = true;
         if (!await purchase('buy', () => rules.buy(state,item,targetLevel), {item,targetLevel})) {
@@ -584,13 +594,13 @@
       row.append(text,button);
       return row;
     }));
-    ui['buy-lamp'].textContent = 'Купить за ' + rules.lampPrice + ' ₽';
+    ui['buy-lamp'].textContent = t('buy',{price:rules.lampPrice});
     ui['buy-lamp'].disabled = state.credits < rules.lampPrice;
     ui['shop-lamps'].textContent = state.lamps;
     ui['shop-dynamite'].textContent = state.dynamite;
     ui['buy-dynamite'].disabled = state.credits < rules.dynamitePrice;
     ui['buy-chisel'].disabled = state.chisel || state.credits < rules.chiselPrice;
-    ui['buy-chisel'].textContent = state.chisel ? 'Куплено' : 'Купить за ' + rules.chiselPrice + ' ₽';
+    ui['buy-chisel'].textContent = state.chisel ? t('owned') : t('buy',{price:rules.chiselPrice});
     if (offline) {
       for (const button of ui.shop.querySelectorAll('button:not(#close-shop)')) button.disabled = true;
     }
@@ -600,12 +610,12 @@
   function directionTo(x, z) {
     const dx = x - player.x;
     const dz = z - player.z;
-    if (Math.hypot(dx, dz) < 0.6) return 'под тобой';
+    if (Math.hypot(dx, dz) < 0.6) return t('below');
     const bearing = Math.atan2(-dx, -dz) - yaw;
     const relative = Math.atan2(Math.sin(bearing), Math.cos(bearing));
-    if (Math.abs(relative) < Math.PI / 6) return 'впереди';
-    if (Math.abs(relative) > 5 * Math.PI / 6) return 'позади';
-    return relative > 0 ? 'слева' : 'справа';
+    if (Math.abs(relative) < Math.PI / 6) return t('ahead');
+    if (Math.abs(relative) > 5 * Math.PI / 6) return t('behind');
+    return relative > 0 ? t('left') : t('right');
   }
 
   let previousSignals = '';
@@ -614,9 +624,9 @@
     state.record = Math.max(state.record, depth);
     ui.depth.textContent = formatDepth.format(depth);
     const band = rules.bandAtDepth(depth);
-    const layerLabel = band.ores.map(index => rules.minerals[index].name).join(' · ');
+    const layerLabel = band.ores.map(index => t(rules.minerals[index].key)).join(' · ');
     ui.stratum.textContent = layerLabel;
-    ui.record.textContent = 'Рекорд ' + formatDepth.format(state.record) + ' м';
+    ui.record.textContent = t('record') + ' ' + formatDepth.format(state.record) + ' ' + t('meters');
     ui['lamps-count'].textContent = state.lamps;
     ui['dynamite-count'].textContent = state.dynamite;
     ui['throw-dynamite'].disabled = !state.dynamite;
@@ -641,22 +651,22 @@
     const signals = state.found.join(',');
     if (signals !== previousSignals) {
       previousSignals = signals;
-      ui.signals.replaceChildren(...rules.capsules.map(({name}, index) => {
+      ui.signals.replaceChildren(...rules.capsules.map((_, index) => {
         const marker = document.createElement('span');
         marker.className = state.found[index] ? 'signal-tag found' : 'signal-tag';
-        marker.textContent = name + (state.found[index] ? ' ✓' : '');
+        marker.textContent = capsuleName(index) + (state.found[index] ? ' ✓' : '');
         return marker;
       }));
     }
     const complete = missionComplete();
-    ui.objective.textContent = complete ? 'Миссия выполнена' : 'Найти сигнальные капсулы';
-    ui.signal.textContent = complete ? 'Три маяка на связи' :
-      'Чем ближе находка и точнее наведение, тем чаще писк. У капсул сигнал двойной.';
-    ui.prompt.textContent = stationInReach() ? (touch ? '' : 'E · магазин') :
-      state.charge === 0 && !rules.usesChisel(state,target) ? 'Заряд исчерпан · вернись в магазин' :
-        !world.isLit(camera.position) ? (state.lamps ? (touch ? 'Установи лампу' : 'L · установить лампу') :
-          'Темно · лампы продаются в магазине') :
-          depth < 0.2 && shopDistance() < 7 ? 'Снабжение · ' + Math.ceil(shopDistance()) + ' м · ' +
+    ui.objective.textContent = complete ? t('complete') : t('find');
+    ui.signal.textContent = complete ? t('linked') :
+      t('detector');
+    ui.prompt.textContent = stationInReach() ? (touch ? '' : 'E · ' + t('shop')) :
+      state.charge === 0 && !rules.usesChisel(state,target) ? t('out') :
+        !world.isLit(camera.position) ? (state.lamps ? (touch ? t('place') : 'L · ' + t('place')) :
+          t('dark')) :
+          depth < 0.2 && shopDistance() < 7 ? t('supplies') + ' · ' + Math.ceil(shopDistance()) + ' ' + t('meters') + ' · ' +
             directionTo(rules.shop.counterX, rules.shop.counterZ) : '';
     ui['touch-station'].hidden = !stationInReach();
   }
@@ -821,23 +831,19 @@
     if (!target) return '';
     if (target.deposit) {
       const { mineral, capsule, treasure } = target.deposit;
-      if (target.deposit.kimberlite) return state.chisel ? 'Алмаз · извлечь зубилом' : 'Алмаз · нужно зубило';
-      if (target.deposit.hazard !== undefined) return 'Ржавый металл';
-      if (treasure !== undefined) return rules.treasures[treasure].name;
-      return capsule === undefined ? rules.minerals[mineral].name : 'Капсула «' + rules.capsules[capsule].name + '»';
+      if (target.deposit.kimberlite) return state.chisel ? t('extract') : t('needChisel');
+      if (target.deposit.hazard !== undefined) return t('rust');
+      if (treasure !== undefined) return t(rules.treasures[treasure].key);
+      return capsule === undefined ? t(rules.minerals[mineral].key) : t('capsule',{name:capsuleName(capsule)});
     }
-    if (target.lava) return 'Лава · дождись застывания';
-    if (target.kind === 4) return 'Застывшая лава · ' + (state.chisel ? 'зубило' : dynamiteHint);
-    if (target.kind === 3) return 'Скала · ' + (state.chisel ? 'зубило' : dynamiteHint);
-    return target.kind === 2 ? 'Несущая порода' : 'Порода';
+    if (target.lava) return t('lava');
+    if (target.kind === 4) return t('cooled') + ' · ' + (state.chisel ? t('chisel') : t('needTools'));
+    if (target.kind === 3) return t('rock') + ' · ' + (state.chisel ? t('chisel') : t('needTools'));
+    return target.kind === 2 ? t('bedrock') : t('soil');
   }
 
   const incidents = [
-    ['старый снаряд', 'Взрывом вам оторвало руку. Врачи её пришили.'],
-    ['ржавую мину', 'Взрывом вас подбросило до самой станции. Врачи собрали вас по частям.'],
-    ['аварийный энергоблок', 'Вас оглушило взрывом. Медики вернули вам слух.'],
-    ['нестабильное ядро', 'Взрывом вам выбило зубы. Врачи поставили новые.'],
-    ['забытый заряд', 'Вы сломали обе ноги. Врачи снова поставили вас на ноги.'],
+    ['shell','arm'], ['mine','toss'], ['cell','ears'], ['core','teeth'], ['chargeBomb','legs'],
   ];
   function showBlast(result) {
     if (blastAck === result.hazardId) return;
@@ -848,7 +854,7 @@
       heat.hotSince = undefined;
       ui.hud.classList.remove('burning');
       ui['lava-warning'].hidden = true;
-      notify('Вы погибли в лаве · Рюкзак потерян. Вы снова на поверхности.');
+      notify(t('lavaDeath'));
       ui.view.animate([{filter:'sepia(1) saturate(5)'},{filter:'none'}],{duration:700});
       drawHud();
       save();
@@ -856,11 +862,10 @@
     }
     const [item, injury] = incidents[result.index];
     const due = result.bill - result.paid;
-    ui['blast-title'].textContent = 'Вы откопали ' + item;
-    ui['blast-story'].textContent = injury + ' Вы снова на поверхности. Рюкзак потерян.';
-    ui['blast-bill'].textContent = 'Лечение · ' + result.bill.toLocaleString('ru') + ' ₽';
-    ui['blast-payment'].textContent = due ? 'Списано ' + result.paid + ' ₽. Ещё ' + due +
-      ' ₽ удержат из следующих продаж.' : 'Счёт оплачен.';
+    ui['blast-title'].textContent = t('dug',{item:t(item)});
+    ui['blast-story'].textContent = t(injury) + ' ' + t('respawn');
+    ui['blast-bill'].textContent = t('bill') + ' · ' + result.bill.toLocaleString(I18n.locale) + ' ₽';
+    ui['blast-payment'].textContent = due ? t('paid',{paid:result.paid,due}) : t('settled');
     const card = ui['blast-report'];
     card.hidden = false;
     for (const effect of card.getAnimations()) effect.cancel();
@@ -896,8 +901,8 @@
         hasPredictedDigs = true;
       }
     }
-    const messages = { chisel:'Купи молоток и зубило в лавке', lava:'Лава · дождись застывания', basalt:'Базальт · ' + dynamiteHint, rock: 'Скала · ' + dynamiteHint, solid: 'Здесь порода слишком твёрдая', charge: 'Заряд исчерпан · зарядись в магазине',
-      full: 'Рюкзак полон · сдай образцы на станции' };
+    const messages = { chisel:t('getTools'), lava:t('lava'), basalt:t('basalt') + ' · ' + t('needTools'), rock: t('rock') + ' · ' + t('needTools'), solid: t('hard'), charge: t('out'),
+      full: t('packed') };
     if (!soundLocally && (result.status === 'rock' || result.status === 'basalt' || result.status === 'solid') &&
         !muted && audio?.state === 'running') fieldEffects?.rock();
     if (messages[result.status]) {
@@ -928,16 +933,16 @@
     if (picked.length || result.overflow) {
       const counts = new Map();
       for (const index of picked) counts.set(index, (counts.get(index) ?? 0) + 1);
-      const lines = [...counts].map(([index, count]) => '+' + count + ' · ' + rules.minerals[index].name);
-      if (result.overflow) lines.push('Не поместилось в рюкзак: ' + result.overflow);
+      const lines = [...counts].map(([index, count]) => '+' + count + ' · ' + t(rules.minerals[index].key));
+      if (result.overflow) lines.push(t('overflow') + ' · ' + result.overflow);
       notify(lines.join('  /  '));
     }
     if (result.status === 'treasure') {
       const find = rules.treasures[result.index];
-      notify('+1 · ' + find.name);
+      notify('+1 · ' + t(find.key));
     }
     if (result.status === 'capsule') {
-      notify('Найдена капсула «' + rules.capsules[result.index].name + '»');
+      notify(t('gotCapsule',{name:capsuleName(result.index)}));
     }
     drawHud();
     save();
@@ -946,13 +951,13 @@
   let throwing = false;
   async function throwDynamite() {
     if (screen !== 'play' || throwing) return;
-    if (!state.dynamite) return notify('Купи динамит в магазине за ' + rules.dynamitePrice + ' ₽');
+    if (!state.dynamite) return notify(t('getBomb',{price:rules.dynamitePrice}));
     if (Coop.room) {
-      if (!coopOnline) return notify('Дождись подключения к комнате');
+      if (!coopOnline) return notify(t('wait'));
       throwing = true;
       const result = await roomAction('throw');
       throwing = false;
-      if (result?.status !== 'ok') return notify('Не удалось бросить динамит');
+      if (result?.status !== 'ok') return notify(t('failedThrow'));
     } else {
       const flight = rules.throwDynamite(state,positionForRoom());
       flight.id = String(flight.started) + '-' + Math.random();
@@ -987,7 +992,7 @@
     const nearby = state.flights.find(item=>camera.position.distanceToSquared(item)<144);
     if (nearby) {
       const seconds = Math.max(0,rules.fuseMs-(now-nearby.started))/1000;
-      const text = 'Динамит · ' + seconds.toFixed(1).replace('.',',') + ' с';
+      const text = t('dynamite') + ' · ' + formatDepth.format(seconds) + ' ' + t('sec');
       if (countdown.textContent !== text) countdown.textContent = text;
     }
     if (countdown.hidden === !!nearby) countdown.hidden = !nearby;
@@ -996,29 +1001,29 @@
 
   async function installLamp() {
     if (!state.lamps) {
-      notify('Купи лампу на станции');
+      notify(t('getLamp'));
       return;
     }
     const hit = aim(false);
     if (!hit?.normal || hit.point.y >= 0) {
-      notify('Наведи прицел на стенку или дно шахты');
+      notify(t('aim'));
       return;
     }
     if (Coop.room) {
       const result = await roomAction('lamp');
       if (result?.status === 'ok') {
         sound(340, 0.2);
-        notify('Лампа установлена');
-      } else if (result) notify('Выбери другое место для лампы');
+        notify(t('placed'));
+      } else if (result) notify(t('another'));
       return;
     }
     if (!rules.mountLamp(state,hit.point,hit.direction)) {
-      notify('Выбери другое место для лампы');
+      notify(t('another'));
       return;
     }
     world.addLamp(state.placedLamps.at(-1));
     sound(340, 0.2);
-    notify('Лампа установлена');
+    notify(t('placed'));
     drawHud();
     save();
   }
@@ -1082,8 +1087,8 @@
     }
     if (tip.hidden) {
       ui['lava-tip-text'].textContent = state.chisel
-        ? 'Расколи застывшую лаву зубилом. Динамит уничтожит алмаз.'
-        : 'Купи в магазине молоток и зубило за ' + rules.chiselPrice + ' ₽ и расколи застывшую лаву.';
+        ? t('chip')
+        : t('toolTip',{price:rules.chiselPrice});
     }
     const now = performance.now();
     if (lavaTipFrame) lavaTipLeft = Math.max(0,lavaTipLeft - (now-lavaTipFrame));
@@ -1093,9 +1098,9 @@
   }
 
   function updateLava() {
-    const t = state.terrain, now = Date.now()-serverOffset;
+    const terrain = state.terrain, now = Date.now()-serverOffset;
     const warning = ui['lava-warning'];
-    const hot = t.lava.active.size > 0 && t.lava.contact(player,now,1.55);
+    const hot = terrain.lava.active.size > 0 && terrain.lava.contact(player,now,1.55);
     if (hot !== (heat.hotSince !== undefined)) ui.hud.classList.toggle('burning',hot);
     const dead = rules.lavaExposure(heat,hot,now);
     let left = 0;
@@ -1103,25 +1108,25 @@
       rules.lavaDeath(state);
       showBlast({lava:true,hazardId:-now});
     } else {
-      for (const f of t.lava.active.values()) {
+      for (const f of terrain.lava.active.values()) {
         if (hot || Math.hypot(player.x-f.x,player.y-f.y,player.z-f.z)<5 ||
             f.cells.some(p=>Math.hypot(player.x-p.x,player.y-p.y,player.z-p.z)<4))
           left = Math.max(left,Math.ceil((f.started+10000-now)/1000));
       }
       warning.hidden = !left;
       if (left) {
-        const message = hot ? 'Лава обжигает! Уходи!\nДо гибели ' +
-          Math.max(0,Math.ceil((3000-(now-(heat.hotSince ?? now)))/1000)) + ' с' :
-          'Лава · застынет через ' + Math.min(10,left) + ' с';
+        const message = hot ? t('burn') + '\n' + t('death') + ' ' +
+          Math.max(0,Math.ceil((3000-(now-(heat.hotSince ?? now)))/1000)) + ' ' + t('sec') :
+          t('cool') + ' ' + Math.min(10,left) + ' ' + t('sec');
         if (warning.textContent !== message) warning.textContent = message;
       }
     }
     updateLavaTip(left > 0,hot);
-    if (!Coop.room) for (const cut of t.coolLava(now)) {
-      world.updateGround(t,Soil.bounds(cut,.22));
+    if (!Coop.room) for (const cut of terrain.coolLava(now)) {
+      world.updateGround(terrain,Soil.bounds(cut,.22));
       save();
     }
-    world.showLava(t.lava.active,now);
+    world.showLava(terrain.lava.active,now);
   }
 
   function tick(now) {
@@ -1205,7 +1210,7 @@
   ui.sound.addEventListener('click', () => {
     muted = !muted;
     ui.sound.setAttribute('aria-pressed', String(muted));
-    ui.sound.textContent = muted ? 'Звук выключен' : 'Звук включён';
+    ui.sound.textContent = muted ? t('soundOff') : t('soundOn');
     if (!muted) initAudio();
     else fieldEffects?.thrust(0);
   });
@@ -1220,9 +1225,9 @@
 
   function showResults() {
     if (!missionComplete()) return;
-    const count = value => value.toLocaleString('ru');
+    const count = value => value.toLocaleString(I18n.locale);
     state.record = Math.max(state.record, -player.y);
-    ui['result-depth'].textContent = formatDepth.format(state.record) + ' м';
+    ui['result-depth'].textContent = formatDepth.format(state.record) + ' ' + t('meters');
     ui['result-digs'].textContent = count(state.digCount);
     ui['result-ores'].textContent = count(state.mineralsMined);
     for (const id of ['result-digs','result-ores']) ui[id].parentElement.hidden = state.partialStats && !state.digCount;
@@ -1246,7 +1251,7 @@
     ui['rescue-confirm'].disabled = rescuePending || offline;
     ui['rescue-cancel'].disabled = rescuePending && !offline;
     ui['rescue-status'].hidden = !offline && !rescuePending;
-    ui['rescue-status'].textContent = offline ? 'Ждём связи с шахтой…' : 'Возвращаемся на поверхность…';
+    ui['rescue-status'].textContent = offline ? t('waiting') : t('returning');
   }
 
   ui.rescue.addEventListener('click', () => {
@@ -1268,7 +1273,7 @@
       if (result?.status !== 'ok') {
         drawRescue();
         ui['rescue-status'].hidden = false;
-        ui['rescue-status'].textContent = 'Не удалось вернуться. Попробуй ещё раз.';
+        ui['rescue-status'].textContent = t('failedReturn');
         return;
       }
     } else {
@@ -1276,7 +1281,7 @@
     }
     resetAtSurface();
     begin();
-    notify('Ты на поверхности. Заряди лопату в магазине.');
+    notify(t('returned'));
   });
 
   function resetAtSurface() {
@@ -1313,7 +1318,7 @@
     world.updateGround(state.terrain);
     world.setLamps(state.placedLamps);
     ui['reset-confirm'].hidden = true;
-    ui.play.textContent = 'Начать раскопки';
+    ui.play.textContent = t('play');
     target = null;
     noticeUntil = 0;
     Object.assign(player, spawn, { vy: 0, grounded: false });
@@ -1333,7 +1338,7 @@
 
   function receiveChat(message, history = false) {
     if (message.type === 'chatError') {
-      ui['chat-status'].textContent = message.error;
+      ui['chat-status'].textContent = I18n.error(message.error);
       ui['chat-status'].hidden = false;
       return;
     }
@@ -1345,8 +1350,11 @@
     const atBottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 32;
     const row = document.createElement('div');
     const name = document.createElement('b');
-    name.textContent = mine ? 'Вы (' + message.name + ')' : message.name;
-    if (mine) name.className = 'chat-self';
+    name.textContent = mine ? t('you') + ' (' + message.name + ')' : message.name;
+    if (mine) {
+      name.className = 'chat-self';
+      name.dataset.name = message.name;
+    }
     row.append(name,document.createTextNode('  ' + message.text));
     chatLog.append(row);
     if (chatLog.childElementCount > 50) chatLog.firstElementChild.remove();
@@ -1356,7 +1364,7 @@
     recent.className = 'chat-new';
     const line = row.cloneNode(true);
     line.className = 'chat-line';
-    if (mine) line.firstElementChild.textContent = 'Вы';
+    if (mine) line.firstElementChild.textContent = t('you');
     recent.append(line);
     preview.append(recent);
     if (preview.childElementCount > 3) preview.firstElementChild.remove();
@@ -1398,7 +1406,7 @@
       chatInput.value = '';
       ui['chat-status'].hidden = true;
     } else {
-      ui['chat-status'].textContent = 'Нет связи. Попробуйте отправить ещё раз.';
+      ui['chat-status'].textContent = t('retry');
       ui['chat-status'].hidden = false;
     }
     chatInput.focus({preventScroll:true});
@@ -1441,10 +1449,10 @@
     }
     if (event.repeat) return;
     if (code === 'KeyE') openStation();
-    if (code === 'KeyR') notify('Застрял? Нажми Esc и выбери «Аварийный выход»');
+    if (code === 'KeyR') notify(t('stuck'));
     if (code === 'ShiftLeft' || code === 'ShiftRight') {
       keys.add('Jetpack');
-      if (!rules.jetpackStats(state).thrust) notify('Реактивный ранец продаётся в магазине');
+      if (!rules.jetpackStats(state).thrust) notify(t('getPack'));
     }
     if (code === 'KeyL') installLamp();
     if (code === 'KeyG') throwDynamite();
@@ -1564,9 +1572,30 @@
   touchHold(ui['touch-jetpack'], () => keys.add('Jetpack'), () => keys.delete('Jetpack'));
   ui['touch-pause'].addEventListener('click', () => show('pause'));
 
+  function languageChanged() {
+    formatDepth = depthFormatter();
+    if (!world) return;
+    world.updateSigns();
+    previousSignals = rosterText = '';
+    ui.sound.textContent = t(muted ? 'soundOff' : 'soundOn');
+    const started = state.terrain.cuts.length || state.terrain.collected.size || state.position;
+    ui.play.textContent = t(Coop.room ? 'enter' : started ? 'continue' : 'play');
+    ui['room-history'].open = false;
+    ui['room-history-list'].textContent = t('loading');
+    ui['pause-link'].hidden = true;
+    if (!coopOnline && !enteringRoom) ui['coop-status'].textContent = '';
+    for (const name of chatLog.querySelectorAll('.chat-self')) name.textContent = t('you') + ' (' + name.dataset.name + ')';
+    if (Coop.room && coopOnline) {
+      roomPlayers(lastPlayers);
+      roomPing(lastPing);
+      ui['coop-status'].textContent = t('shared') + ' · ' + coopName;
+    }
+    if (screen === 'pause') drawHud();
+  }
+
   if (Coop.room) {
     ui['open-chat'].hidden = false;
-    ui.play.textContent = 'Войти в шахту';
+    ui.play.textContent = t('enter');
     ui['nickname-field'].hidden = false;
     try { ui.nickname.value = localStorage.getItem('depth-signal-nickname') ?? ''; } catch {}
     ui.nickname.addEventListener('keydown', event => {
@@ -1579,26 +1608,27 @@
     ui['pause-invite'].hidden = false;
     ui['exit-room'].hidden = false;
     ui['coop-status'].hidden = false;
-    ui['pause'].querySelector('p').textContent = 'Отправь приглашение, чтобы друзья вошли в эту шахту.';
+    ui['pause'].querySelector('p').dataset.i18n = 'share';
+    ui['pause'].querySelector('p').textContent = t('share');
   } else if (Coop.enabled) {
     ui['create-room'].hidden = false;
     ui['room-history'].hidden = false;
-    ui['room-history-list'].textContent = 'Загружаем шахты…';
+    ui['room-history-list'].textContent = t('loading');
     const refreshHistory = async () => {
       try {
         const rooms = await Coop.history();
         const links = rooms.map(({id, updatedAt, record, cuts}) => {
           const link = document.createElement('a');
           link.href = '?room=' + id;
-          const date = new Date(updatedAt).toLocaleDateString('ru');
-          link.textContent = 'Шахта ' + id.slice(-5).toUpperCase() + ' · ' + date +
-            ' · ' + formatDepth.format(record) + ' м · Участков: ' + cuts;
+          const date = new Date(updatedAt).toLocaleDateString(I18n.locale);
+          link.textContent = t('shaft') + ' ' + id.slice(-5).toUpperCase() + ' · ' + date +
+            ' · ' + formatDepth.format(record) + ' ' + t('meters') + ' · ' + t('cuts') + ' ' + cuts;
           return link;
         });
         ui['room-history-list'].replaceChildren(...links);
-        if (!links.length) ui['room-history-list'].textContent = 'Сохранённых шахт пока нет';
+        if (!links.length) ui['room-history-list'].textContent = t('noMines');
       } catch {
-        ui['room-history-list'].textContent = 'Не удалось загрузить. Открой список ещё раз.';
+        ui['room-history-list'].textContent = t('failedLoad');
       }
     };
     ui['room-history'].addEventListener('toggle', () => {
@@ -1610,7 +1640,7 @@
         await Coop.create();
       } catch (error) {
         ui['coop-status'].hidden = false;
-        ui['coop-status'].textContent = error.message;
+        ui['coop-status'].textContent = I18n.error(error.message);
         ui['create-room'].disabled = false;
       }
     });
@@ -1619,7 +1649,7 @@
     status.hidden = false;
     try {
       await navigator.clipboard.writeText(location.href);
-      status.textContent = 'Ссылка скопирована';
+      status.textContent = t('copied');
     } catch {
       status.textContent = location.href;
     }
