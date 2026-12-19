@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#191c19">
-  <meta name="game-release" content="7.85">
+  <meta name="game-release" content="7.86">
   <meta name="coop-socket" content="">
   <title data-i18n="title">Глубинный сигнал</title>
-  <link rel="stylesheet" href="style.css?v=7.85">
-  <script defer src="i18n.js?v=7.85"></script>
+  <link rel="stylesheet" href="style.css?v=7.86">
+  <script defer src="i18n.js?v=7.86"></script>
   <script defer src="locales/en.js?v=7.85"></script>
   <script defer src="locales/ru.js?v=7.85"></script>
   <script defer src="vendor/three.min.js?v=6"></script>
@@ -124,7 +124,9 @@
           <div id="room-history-list"></div>
         </details>
         <p id="coop-status" class="coop-status" role="status" hidden></p>
-        <label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+        <div class="language-row"><label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+          <a class="geo-credit" href="https://db-ip.com/" target="_blank" rel="noopener noreferrer" dir="ltr" hidden>IP · DB-IP</a>
+        </div>
         <div class="intro-controls"><span class="desktop-instruction" data-i18n="controls">WASD · мышь · ЛКМ</span><span class="mobile-instruction" data-i18n="touch">Слева — движение, справа — обзор. Удерживай «Копать» и веди пальцем для прицеливания.</span></div>
       </div>
     </section>
@@ -136,7 +138,9 @@
         <button id="resume" class="primary" data-i18n="resume">Продолжить</button>
         <button id="results" class="secondary" hidden data-i18n="results">Итоги экспедиции</button>
         <button class="quiet" id="sound" aria-pressed="false" data-i18n="soundOn">Звук включён</button>
-        <label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+        <div class="language-row"><label class="language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><select class="language-select" data-i18n-label="language" aria-label="Язык"></select></label>
+          <a class="geo-credit" href="https://db-ip.com/" target="_blank" rel="noopener noreferrer" dir="ltr" hidden>IP · DB-IP</a>
+        </div>
         <button id="rescue" class="secondary danger" data-i18n="rescue">Аварийный выход</button>
         <button id="pause-invite" class="secondary room-button" hidden data-i18n="invite">Скопировать приглашение</button>
         <a id="exit-room" class="secondary room-button" href="./" hidden data-i18n="exit">К списку шахт</a>

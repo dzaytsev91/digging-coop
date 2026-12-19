@@ -12,17 +12,67 @@ const I18n = (() => {
   const errors = new Map();
   let active = 'en', locale = 'en', preference = 'auto';
 
-  function match(preferences, override) {
-    if (Object.hasOwn(languages,override)) return {code:override,tag:override};
+  // The first language is the default when no browser preference matches a local language.
+  const multilingual = {
+    CA:['en','fr'], BE:['nl','fr','de'], CH:['de','fr','it'], LU:['fr','de'],
+    IN:['hi','en','bn','ur'], PK:['ur','en'], SG:['en','zh'], HK:['zh-Hant','en'],
+    MO:['zh-Hant','pt'], MA:['ar','fr'], DZ:['ar','fr'], TN:['ar','fr'], LB:['ar','fr','en'],
+    AE:['ar','en'], QA:['ar','en'], PH:['en'], CM:['fr','en'], FI:['fi','sv'],
+  };
+
+  function browserMatch(preferences, choices) {
     for (const tag of preferences) {
       try {
         const lang = new Intl.Locale(tag);
         if (!Object.hasOwn(languages,lang.language)) continue;
         const traditional = lang.language === 'zh' && lang.maximize().script === 'Hant';
-        return {code:traditional ? 'zh-Hant' : lang.language, tag:lang.baseName};
+        const code = traditional ? 'zh-Hant' : lang.language;
+        if (!choices || choices.includes(code)) return {code,tag:lang.baseName};
       } catch { /* Skip malformed language tags. */ }
     }
-    return {code:'en',tag:'en'};
+  }
+
+  function match(preferences, override, country) {
+    if (Object.hasOwn(languages,override)) return {code:override,tag:override};
+    if (typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'ZZ') {
+      const choices = multilingual[country];
+      const preferred = choices && browserMatch(preferences,choices);
+      if (preferred) return preferred;
+      // Use the browser's CLDR likely subtags for the primary language and script.
+      const regional = new Intl.Locale('und-' + country).maximize();
+      const code = choices?.[0] ?? (['BY','KZ','KG'].includes(country) ? 'ru' :
+        regional.script === 'Hant' ? 'zh-Hant' : regional.language);
+      if (Object.hasOwn(languages,code)) return {code,tag:code + '-' + country};
+    }
+    return browserMatch(preferences) ?? {code:'en',tag:'en'};
+  }
+
+  async function detectCountry() {
+    if (!['https:','http:'].includes(location.protocol)) return null;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),1000);
+    try {
+      const socket = document.querySelector('meta[name="coop-socket"]')?.content;
+      const url = new URL('/country',socket || location.href);
+      if (url.protocol === 'wss:') url.protocol = 'https:';
+      if (url.protocol === 'ws:') url.protocol = 'http:';
+      const response = await fetch(url,{credentials:'omit',cache:'no-store',redirect:'error',
+        referrerPolicy:'no-referrer',signal:controller.signal});
+      if (!response.ok) return null;
+      const {country} = await response.json();
+      return typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : null;
+    } catch { return null; }
+    finally { clearTimeout(timeout); }
+  }
+
+  let lookup;
+  if (typeof document !== 'undefined') {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      if (Object.hasOwn(languages,stored)) preference = stored;
+    } catch {}
+    // Start the lookup while the game scripts load. Never contact the server in manual mode.
+    if (preference === 'auto') lookup = detectCountry();
   }
 
   function register(code, messages) {
@@ -60,7 +110,7 @@ const I18n = (() => {
     for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
     document.querySelector('#chat-log').dataset.empty = t('emptyChat');
     for (const select of document.querySelectorAll('.language-select')) {
-      select.options[0].text = t('auto') + ' · ' + languages[automatic];
+      select.options[0].text = automatic ? t('auto') + ' · ' + languages[automatic] : t('auto');
       select.value = preference;
     }
   }
@@ -70,12 +120,15 @@ const I18n = (() => {
     const browser = () => navigator.languages?.length ? navigator.languages : [navigator.language];
     async function apply(choice, initial = false) {
       for (const select of selects) select.disabled = true;
-      const {code,tag} = match(browser(),choice);
+      const automatic = choice === 'auto';
+      const country = automatic ? await (lookup ??= detectCountry()) : null;
+      const {code,tag} = match(browser(),choice,country);
+      for (const credit of document.querySelectorAll('.geo-credit')) credit.hidden = !country;
       await load(code);
       active = packs.has(code) ? code : 'en';
       locale = active === code ? tag : active;
       preference = choice === 'auto' ? 'auto' : active;
-      translate(params, match(browser()).code);
+      translate(params, automatic ? active : null);
       if (!initial) {
         if (active === code) {
           try { localStorage.setItem(storageKey, preference); } catch {}
@@ -94,15 +147,11 @@ const I18n = (() => {
       }
       select.addEventListener('change', () => apply(select.value));
     }
-    try {
-      const stored = localStorage.getItem(storageKey);
-      if (Object.hasOwn(languages,stored)) preference = stored;
-    } catch {}
     await apply(preference,true);
     document.documentElement.classList.remove('loading-language');
   }
 
-  return {languages,register,t,start,resolve:(list,choice) => match(list,choice).code,
+  return {languages,register,t,start,resolve:(list,choice,country) => match(list,choice,country).code,
     error:message => errors.has(message) ? t(errors.get(message)) : message,
     get locale() { return locale; }};
 })();

@@ -68,3 +68,18 @@ test('server errors localize while unknown messages remain literal', () => {
   }
   assert.equal(I18n.t('paid',{paid:12,due:90}),'Paid 12 ₽. Another 90 ₽ will come out of future sales.');
 });
+
+test('automatic selection prefers GeoIP, then browser preferences and English', () => {
+  const {resolve} = I18n;
+  assert.equal(resolve(['en-US'], 'auto', 'RU'), 'ru');
+  assert.equal(resolve(['ru'], 'auto', 'BR'), 'pt');
+  assert.equal(resolve(['ru'], 'de', 'BR'), 'de');
+  assert.equal(resolve(['fr-CA','en'], 'auto', 'CA'), 'fr');
+  assert.equal(resolve(['ja'], 'auto', 'CA'), 'en');
+  assert.equal(resolve(['zh-CN'], 'auto', 'TW'), 'zh-Hant');
+  assert.equal(resolve(['zh-TW'], 'auto', 'CN'), 'zh');
+  assert.equal(resolve(['de'], 'auto', 'KZ'), 'ru');
+  assert.equal(resolve(['ja'], 'auto', 'FI'), 'ja');
+  assert.equal(resolve(['es'], 'auto', 'ZZ'), 'es');
+  assert.equal(resolve(['fi'], 'auto', null), 'en');
+});

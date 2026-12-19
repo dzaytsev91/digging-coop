@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('node:http');
+const {isIP} = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -51,7 +52,18 @@ function aim(terrain, pose, range, depositId) {
   return ground ? {point:ground.point,direction,lava:ground.lava} : null;
 }
 
-function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editPollMs = 200} = {}) {
+function countryDatabase(filename) {
+  if (!filename) return;
+  try {
+    const reader = new (require('mmdb-lib').Reader)(fs.readFileSync(filename));
+    return ip => reader.get(ip)?.country?.iso_code;
+  } catch {
+    console.warn('Country database unavailable, using browser languages');
+  }
+}
+
+function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editPollMs = 200,
+  trustedProxy, countryFor} = {}) {
   const rooms = new Map();
   const chatLimit = 50;
   const dirtyRooms = new Set();
@@ -309,9 +321,32 @@ function createCoopServer({dataFile, allowedOrigins = [], idleMs = 20_000, editP
     return rejected;
   }
 
+  function country(request) {
+    if (!countryFor) return null;
+    let ip = request.socket.remoteAddress;
+    // Caddy appends the actual peer. Never trust a client-supplied forwarding chain.
+    if (trustedProxy && ip === trustedProxy) ip = request.headers['x-forwarded-for']?.split(',').at(-1).trim();
+    if (!ip || !isIP(ip)) return null;
+    if (ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4) ip = ip.slice(7);
+    try {
+      const code = countryFor(ip);
+      return typeof code === 'string' && /^[A-Z]{2}$/.test(code) ? code : null;
+    } catch { return null; }
+  }
+
   const staticCache = new Map();
   const server = http.createServer((request,response) => {
     const url = new URL(request.url,'http://localhost');
+    if (url.pathname === '/country' && request.method === 'GET') {
+      const origin = request.headers.origin;
+      if (origin && allowedOrigins.includes(origin)) {
+        response.setHeader('Access-Control-Allow-Origin',origin);
+        response.setHeader('Vary','Origin');
+      } else if (origin && origin !== 'https://' + request.headers.host && origin !== 'http://' + request.headers.host) {
+        return json(response,403,{country:null});
+      }
+      return json(response,200,{country:country(request)});
+    }
     const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     if (!['GET','HEAD'].includes(request.method) || !assets.has(file)) return json(response,404,{error:'Не найдено'});
     try {
@@ -521,7 +556,8 @@ if (require.main === module) {
   const port = Number(process.env.COOP_PORT ?? 8762);
   const allowedOrigins = (process.env.COOP_ALLOWED_ORIGINS ?? '').split(',').map(origin=>origin.trim()).filter(Boolean);
   const host = process.env.COOP_HOST ?? '127.0.0.1';
-  const server = createCoopServer({dataFile,allowedOrigins});
+  const server = createCoopServer({dataFile,allowedOrigins, trustedProxy:process.env.COOP_TRUSTED_PROXY,
+    countryFor:countryDatabase(process.env.COOP_COUNTRY_DB)});
   server.listen(port,host,()=>console.log('Глубинный сигнал · http://'+host+':'+port));
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => server.shutdown().catch(console.error));
 }

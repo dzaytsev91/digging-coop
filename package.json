@@ -12,6 +12,7 @@
     "build:pages": "node build-pages.cjs"
   },
   "dependencies": {
+    "mmdb-lib": "3.0.5",
     "ws": "8.21.0"
   }
 }

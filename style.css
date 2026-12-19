@@ -438,11 +438,14 @@ kbd { font-family: inherit; font-size: .69rem; padding: 3px 5px; border-radius: 
 
 /* Localized text can grow without moving the crosshair or touch controls. */
 .loading-language #game { visibility: hidden; }
+.language-row { display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: center; }
+.geo-credit { font-size: .68rem; color: var(--muted); text-underline-offset: 3px; }
+#pause .language { flex: 1 1 185px; }
 .language { display: flex; align-items: center; gap: 8px; max-width: 100%; color: var(--muted); font-size: .82rem; }
 .language svg { width: 18px; height: 18px; flex: none; stroke: var(--mint); fill: none; stroke-width: 1.6; }
 .language-select { min-width: 0; max-width: 100%; font: inherit; color: var(--ink); background: #19231e; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
 .language-select:focus-visible { outline: 2px solid var(--mint); }
-.intro .language { margin-top: 15px; }
+.intro .language-row { margin-top: 15px; }
 #pause .language-select { flex: 1; }
 .site strong { text-transform: uppercase; }
 #signals, .help { flex-wrap: wrap; }
@@ -464,7 +467,7 @@ html[dir="rtl"] .intro { background: linear-gradient(270deg, #121b17ad, #20271f2
   .meter-icon { display: block; width: 18px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; filter: drop-shadow(0 1px 2px #111); }
   #hud #touch-dig span { max-width: 70px; font-size: 11px; }
   .language-select { min-height: 38px; font-size: 14px; }
-  .intro .language { margin-top: 8px; }
+  .intro .language-row { margin-top: 8px; }
   .intro-controls { margin-top: 8px; }
   .upgrade button { max-width: 100%; white-space: normal; }
 }
